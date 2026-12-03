@@ -275,6 +275,23 @@ def display_asleep():
         return None
 
 
+_dark_cache = [0.0, None]
+
+
+def mac_dark():
+    """True/False for the Mac's Dark/Light appearance (cached 5 s: it costs a process), None if unknown."""
+    now = time.monotonic()
+    if now - _dark_cache[0] > 5:
+        _dark_cache[0] = now
+        try:
+            r = subprocess.run(["/usr/bin/defaults", "read", "-g", "AppleInterfaceStyle"],
+                               capture_output=True, text=True, timeout=3)
+            _dark_cache[1] = r.stdout.strip() == "Dark"  # the key is absent in Light mode
+        except Exception:
+            _dark_cache[1] = None
+    return _dark_cache[1]
+
+
 def tab_labels():
     """tab_id -> the name shown on the herdr tab (what the user called it)."""
     try:
@@ -362,9 +379,9 @@ def main():
             agents = list_agents()
             ids = {a["pane_id"] for a in agents}
             out, view = snapshot(agents, tab_labels(), watch, seen)
-            line = {"agents": out, "view": view, "usage": usage_val, "asleep": display_asleep()}
+            line = {"agents": out, "view": view, "usage": usage_val, "asleep": display_asleep(), "dark": mac_dark()}
         except Exception as e:  # herdr down: keep heartbeat so device shows the reason
-            line = {"agents": [], "view": None, "usage": usage_val, "asleep": display_asleep(), "error": sanitize(str(e))[:80]}
+            line = {"agents": [], "view": None, "usage": usage_val, "asleep": display_asleep(), "dark": mac_dark(), "error": sanitize(str(e))[:80]}
         sys.stdout.write(json.dumps(line, separators=(",", ":")) + "\n")
         sys.stdout.flush()
         # wait up to one tick for device input; stdin EOF = device gone, exit

@@ -18,17 +18,24 @@
 #include "board.h"
 #include "herdr.h"
 
-// Palette (GitHub-dark inspired) and fonts
-#define COL_BG 0x0d1117
-#define COL_CARD 0x161b22
-#define COL_LINE 0x2b323b
-#define COL_TEXT 0xe6edf3
-#define COL_DIM 0x8b949e
-#define COL_BLUE 0x2f81f7
-#define COL_GREEN 0x3fb950
-#define COL_RED 0xf85149
-#define COL_AMBER 0xd29922
-#define COL_RED_BG 0x2d1618
+// Palettes (GitHub dark / light inspired) and fonts. The bridge reports the Mac's appearance; the
+// device follows it (set_theme rebuilds the screen). Tail boxes stay dark in both: ANSI colours assume it.
+typedef struct { uint32_t bg, card, line, text, dim, blue, green, red, amber, red_bg; } theme_t;
+static const theme_t T_DARK = {0x0d1117, 0x161b22, 0x2b323b, 0xe6edf3, 0x8b949e, 0x2f81f7, 0x3fb950, 0xf85149, 0xd29922, 0x2d1618};
+static const theme_t T_LIGHT = {0xf6f8fa, 0xffffff, 0xd0d7de, 0x1f2328, 0x656d76, 0x0969da, 0x1a7f37, 0xcf222e, 0x9a6700, 0xffebe9};
+static const theme_t *th = &T_DARK;
+#define COL_BG (th->bg)
+#define COL_CARD (th->card)
+#define COL_LINE (th->line)
+#define COL_TEXT (th->text)
+#define COL_DIM (th->dim)
+#define COL_BLUE (th->blue)
+#define COL_GREEN (th->green)
+#define COL_RED (th->red)
+#define COL_AMBER (th->amber)
+#define COL_RED_BG (th->red_bg)
+#define TAIL_BG 0x010409
+#define TAIL_TEXT 0xe6edf3
 #define F_SM (&lv_font_montserrat_12)
 #define F_MD (&lv_font_montserrat_14)
 #define F_LG (&lv_font_montserrat_16)
@@ -70,6 +77,7 @@ typedef struct { lv_obj_t *name, *pct, *rst, *bar; } meter_t;
 static meter_t m5, m7;
 static lv_obj_t *body, *actbar;
 static lv_obj_t *hint_lbl, *info_lbl, *scan_lbl;
+static char conn_text[32] = "starting", info_text[64];  // kept so a theme rebuild can restore them
 static lv_obj_t *cam;  // pairing preview canvas, NULL when not pairing
 static uint16_t *cam_buf;
 static uint32_t sig_h;       // hash of the last rendered content; skip rebuild when unchanged
@@ -401,7 +409,7 @@ static void show_view(cJSON *v)
             if (k && lab && k[0] >= '1' && k[0] <= '9') option_card(k, lab, multi);
         }
     } else {  // no options: the screen tail like a terminal, in colour and monospace
-        lv_obj_t *box = card(body, 0x010409, COL_LINE);
+        lv_obj_t *box = card(body, TAIL_BG, COL_LINE);
         lv_obj_set_height(box, SCR_H - HDR_H - FOOT_H - ACT_H - 16 - 8 - 36);
         lv_obj_add_flag(box, LV_OBJ_FLAG_SCROLLABLE);
         lv_obj_set_style_pad_all(box, 8, 0);
@@ -411,7 +419,7 @@ static void show_view(cJSON *v)
         lv_obj_set_height(sg, LV_SIZE_CONTENT);
         lv_spangroup_set_mode(sg, LV_SPAN_MODE_BREAK);
         lv_obj_set_style_text_font(sg, mono ? mono : F_SM, 0);
-        lv_style_t *dflt = color_style(COL_TEXT);
+        lv_style_t *dflt = color_style(TAIL_TEXT);
         cJSON *line;
         cJSON_ArrayForEach(line, runs) {
             cJSON *r;
@@ -531,6 +539,22 @@ static void set_meter(meter_t *m, int pct, const char *reset)
     lv_obj_set_style_bg_color(m->bar, lv_color_hex(c), LV_PART_INDICATOR);
 }
 
+static void build_screen(void);
+
+// Switch palette and rebuild the whole screen (only while not pairing: the camera preview lives in body).
+static void set_theme(bool dark)
+{
+    if (cam || dark == (th == &T_DARK)) return;
+    th = dark ? &T_DARK : &T_LIGHT;
+    lv_obj_clean(scr);  // also stops the alert pulse (its target is deleted)
+    hint_lbl = scan_lbl = NULL;
+    build_screen();
+    lv_label_set_text(conn_lbl, conn_text);
+    lv_obj_set_style_bg_color(conn_dot, lv_color_hex(!strcmp(conn_text, "live") ? COL_GREEN : COL_RED), 0);
+    lv_label_set_text(info_lbl, info_text);
+    sig_ok = false;  // body re-renders with the new colours
+}
+
 void herdr_ui_on_line(const char *json)
 {
     cJSON *root = cJSON_Parse(json);
@@ -544,6 +568,8 @@ void herdr_ui_on_line(const char *json)
         cJSON_Delete(root);
         return;
     }
+    cJSON *dark = cJSON_GetObjectItem(root, "dark");  // Mac appearance; absent = keep the current theme
+    if (cJSON_IsBool(dark)) set_theme(cJSON_IsTrue(dark));
     sync_age(agents);
     int waiting = 0, age_sum = 0;
     cJSON *ag;
@@ -629,6 +655,7 @@ void herdr_ui_on_line(const char *json)
 void herdr_ui_set_conn(const char *text)
 {
     if (!lvgl_port_lock(0)) return;
+    strlcpy(conn_text, text, sizeof(conn_text));
     if (conn_lbl) {
         lv_label_set_text(conn_lbl, text);
         bool live = !strcmp(text, "live");
@@ -693,6 +720,7 @@ void herdr_ui_scan_status(const char *text)
 
 void herdr_ui_set_info(const char *text)
 {
+    strlcpy(info_text, text, sizeof(info_text));
     if (lvgl_port_lock(0)) {
         lv_label_set_text(info_lbl, text);
         lvgl_port_unlock();
@@ -744,12 +772,8 @@ static void make_meter(meter_t *m, const char *name, int x)
     m->bar = meter_bar(scr, x);
 }
 
-void herdr_ui_start(void)
+static void build_screen(void)
 {
-    scr = lv_screen_active();
-    last_line_ms = lv_tick_get();
-    lv_timer_create(backlight_timer, 500, NULL);
-    mono = lv_tiny_ttf_create_data_ex(mono_ttf_start, mono_ttf_end - mono_ttf_start, 12, LV_FONT_KERNING_NONE, 256);
     lv_obj_set_style_bg_color(scr, lv_color_hex(COL_BG), 0);
     lv_obj_remove_flag(scr, LV_OBJ_FLAG_SCROLLABLE);
 
@@ -816,6 +840,15 @@ void herdr_ui_start(void)
     lv_obj_set_flex_flow(actbar, LV_FLEX_FLOW_ROW);
     lv_obj_set_style_pad_column(actbar, 8, 0);
     lv_obj_add_flag(actbar, LV_OBJ_FLAG_HIDDEN);
+}
+
+void herdr_ui_start(void)
+{
+    scr = lv_screen_active();
+    last_line_ms = lv_tick_get();
+    lv_timer_create(backlight_timer, 500, NULL);
+    mono = lv_tiny_ttf_create_data_ex(mono_ttf_start, mono_ttf_end - mono_ttf_start, 12, LV_FONT_KERNING_NONE, 256);
+    build_screen();
 }
 
 // Debug: snapshot of the active screen as RGB565 in PSRAM (LVGL's own 64 KB pool is too small).

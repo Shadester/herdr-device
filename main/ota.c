@@ -181,18 +181,18 @@ static esp_err_t stats_get(httpd_req_t *r)
 }
 
 // Canned bridge line for README screenshots (/screen?demo=1): made-up tab names, one of each state.
-static const char DEMO_LINE[] =
+static const char DEMO_FMT[] =
     "{\"agents\":["
     "{\"id\":\"w1:p1\",\"title\":\"private-ios\",\"status\":\"blocked\",\"ctx\":182000,\"ctx_pct\":18},"
     "{\"id\":\"w1:p2\",\"title\":\"private-api\",\"status\":\"working\",\"ctx\":310000,\"ctx_pct\":31},"
     "{\"id\":\"w1:p4\",\"title\":\"private-docs\",\"status\":\"done\",\"ctx\":61000,\"ctx_pct\":6},"
     "{\"id\":\"w1:p6\",\"title\":\"private-web\",\"status\":\"idle\",\"ctx\":107000,\"ctx_pct\":11}],"
-    "\"view\":null,\"usage\":{\"h5\":42,\"d7\":31,\"h5_reset\":\"18:39\",\"d7_reset\":\"Tue 10:00\"},\"asleep\":false}";
+    "\"view\":null,\"usage\":{\"h5\":42,\"d7\":31,\"h5_reset\":\"18:39\",\"d7_reset\":\"Tue 10:00\"},\"asleep\":false,\"dark\":%s}";
 
 // GET /screen?t=<token>[&demo=1]: the LCD as PPM.
 static esp_err_t screen_get(httpd_req_t *r)
 {
-    char q[64] = "", t[24] = "";
+    char q[80] = "", t[24] = "";
     httpd_req_get_url_query_str(r, q, sizeof(q));
     if (httpd_query_key_value(q, "t", t, sizeof(t)) != ESP_OK || strcmp(t, token)) {
         httpd_resp_send_err(r, HTTPD_401_UNAUTHORIZED, "bad token");
@@ -201,7 +201,10 @@ static esp_err_t screen_get(httpd_req_t *r)
     char demo[4] = "";
     if (httpd_query_key_value(q, "demo", demo, sizeof(demo)) == ESP_OK && demo[0] == '1') {
         herdr_ui_set_info("192.168.1.x  ota:xxxxxxxx");  // no real IP or token in a public image
-        herdr_ui_on_line(DEMO_LINE);  // the next real bridge line (within 1 s) puts the real data back
+        char theme[8] = "", line[640];  // &theme=light or dark; default dark
+        httpd_query_key_value(q, "theme", theme, sizeof(theme));
+        snprintf(line, sizeof(line), DEMO_FMT, strcmp(theme, "light") ? "true" : "false");
+        herdr_ui_on_line(line);  // the next real bridge line (within 1 s) puts the real data and theme back
         vTaskDelay(pdMS_TO_TICKS(150));
     }
     int w, h;
