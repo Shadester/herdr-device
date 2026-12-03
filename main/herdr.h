@@ -15,7 +15,8 @@ void herdr_ui_preview(const uint8_t *gray, int w, int h);  // 160x120 grayscale 
 
 void herdr_backlight(bool on);
 void beep_init(i2c_master_bus_handle_t bus);  // beep.c
-void beep_done(void);                       // beep.c: short chime, any task              // main.c
+void beep_done(void);
+const char *beep_status(void);              // result of the last chime, for /beep                       // beep.c: short chime, any task              // main.c
 
 // Flash writes (NVS, OTA state) must not run on the PSRAM-stack SSH task: run fn on a short-lived
 // internal-stack task and wait for it. (net.c)

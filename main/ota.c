@@ -122,6 +122,20 @@ static esp_err_t pair_post(httpd_req_t *r)
     return httpd_resp_sendstr(r, "ok\n");
 }
 
+// GET /beep?t=<token>: play the chime (speaker check).
+static esp_err_t beep_get(httpd_req_t *r)
+{
+    char q[48] = "", t[24] = "";
+    httpd_req_get_url_query_str(r, q, sizeof(q));
+    if (httpd_query_key_value(q, "t", t, sizeof(t)) != ESP_OK || strcmp(t, token)) {
+        httpd_resp_send_err(r, HTTPD_401_UNAUTHORIZED, "bad token");
+        return ESP_FAIL;
+    }
+    beep_done();
+    vTaskDelay(pdMS_TO_TICKS(1200));
+    return httpd_resp_sendstr(r, beep_status());
+}
+
 // GET /screen?t=<token>: the LCD as PPM.
 static esp_err_t screen_get(httpd_req_t *r)
 {
@@ -173,6 +187,8 @@ void herdr_ota_start(const char *ip)
     httpd_register_uri_handler(server, &fr);
     httpd_uri_t pr = {.uri = "/pair", .method = HTTP_POST, .handler = pair_post};
     httpd_register_uri_handler(server, &pr);
+    httpd_uri_t bp = {.uri = "/beep", .method = HTTP_GET, .handler = beep_get};
+    httpd_register_uri_handler(server, &bp);
     httpd_uri_t sc = {.uri = "/screen", .method = HTTP_GET, .handler = screen_get};
     httpd_register_uri_handler(server, &sc);
 }

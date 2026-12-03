@@ -94,6 +94,22 @@ static esp_err_t camera_power(bool on)
     return e;
 }
 
+// Waveshare's examples switch ALDO1-4 on at 3.3 V (audio codec / amplifier rails, and more). Returns the
+// on/off register before the change, or -1 on I2C failure.
+int scan_audio_power(void)
+{
+    i2c_master_dev_handle_t d;
+    i2c_device_config_t cfg = {.dev_addr_length = I2C_ADDR_BIT_LEN_7, .device_address = AXP2101_ADDR, .scl_speed_hz = 100000};
+    if (i2c_master_bus_add_device(bus, &cfg, &d) != ESP_OK) return -1;
+    uint8_t reg = 0x90, before = 0xff;
+    i2c_master_transmit_receive(d, &reg, 1, &before, 1, 100);
+    esp_err_t e = ESP_OK;
+    for (uint8_t r = 0x92; r <= 0x95 && e == ESP_OK; r++) e = axp_update(d, r, 0x1f, 28);  // ALDO1-4: 3.3 V
+    if (e == ESP_OK) e = axp_update(d, 0x90, 0x0f, 0x0f);
+    i2c_master_bus_rm_device(d);
+    return e == ESP_OK ? before : -1;
+}
+
 static camera_config_t cam_cfg(void)
 {
     camera_config_t c = {

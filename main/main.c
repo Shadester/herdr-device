@@ -65,7 +65,9 @@ static void lcd_reset(i2c_master_bus_handle_t bus)
         if (err != ESP_OK) vTaskDelay(pdMS_TO_TICKS(20));
     }
     ESP_ERROR_CHECK(err);
-    ESP_ERROR_CHECK(esp_io_expander_set_dir(io, IO_EXPANDER_PIN_NUM_1, IO_EXPANDER_OUTPUT));
+    // Pin 7 is driven high by Waveshare's factory firmware too: it enables the speaker amplifier.
+    ESP_ERROR_CHECK(esp_io_expander_set_dir(io, IO_EXPANDER_PIN_NUM_1 | IO_EXPANDER_PIN_NUM_7, IO_EXPANDER_OUTPUT));
+    esp_io_expander_set_level(io, IO_EXPANDER_PIN_NUM_7, 1);
     esp_io_expander_set_level(io, IO_EXPANDER_PIN_NUM_1, 1);
     vTaskDelay(pdMS_TO_TICKS(10));
     esp_io_expander_set_level(io, IO_EXPANDER_PIN_NUM_1, 0);

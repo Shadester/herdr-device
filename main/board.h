@@ -14,9 +14,10 @@
 #define TCA9554_ADDR 0x20
 #define TCA_PIN_LCD_RST 1  // expander pin 1 resets LCD and touch
 
-// Audio (ES8311). Pins from the Waveshare demos; their DIN/DOUT labels look swapped, so if playback is
-// silent try 16 for AUDIO_DATA_TO_CODEC.
+// Audio (ES8311), as in Waveshare's ESP-IDF example: despite their "record/playback" comments, playback
+// data leaves the ESP32 on GPIO 16 (I2S dout).
 #define AUDIO_MCLK 12
 #define AUDIO_BCLK 13
 #define AUDIO_LRCK 15
-#define AUDIO_DATA_TO_CODEC 14
+#define AUDIO_DATA_TO_CODEC 16
+#define AUDIO_DATA_FROM_CODEC 14

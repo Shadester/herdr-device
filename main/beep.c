@@ -1,80 +1,112 @@
 // Discreet "agent finished" chime through the ES8311 codec and the board's speaker header.
+// Set up like Waveshare's ESP-IDF example (duplex I2S, codec in play+record mode, left open).
 #include <math.h>
+#include <stdio.h>
 #include <string.h>
 
 #include "board.h"
 #include "driver/i2s_std.h"
 #include "esp_codec_dev.h"
 #include "esp_codec_dev_defaults.h"
+#include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "herdr.h"
+#include "scan.h"
 
 static const char *TAG = "beep";
-#define RATE 16000
-#define BEEP_VOLUME 55  // codec output volume 0-100: quiet on purpose
+#define RATE 48000
+#define BEEP_VOLUME 40  // codec output volume 0-100: discreet on purpose (100 is very loud)
 
-static esp_codec_dev_handle_t dev;
+static esp_codec_dev_handle_t out_dev;
 static TaskHandle_t task;
+static char status[128] = "not started";
 
-static int tone(int16_t *out, int n, float hz, float amp)
+const char *beep_status(void) { return status; }
+
+// A struck-bell note mixed into out[]: fundamental plus two quiet partials, 4 ms attack, exponential decay.
+static void bell(int16_t *out, int total, int start, float hz, float amp, float decay_s)
 {
-    for (int i = 0; i < n; i++) {
-        float env = fminf(1.0f, fminf(i, n - 1 - i) / (RATE * 0.012f));  // 12 ms fade in/out: no click
-        out[i] = (int16_t)(sinf(2 * (float)M_PI * hz * i / RATE) * amp * env * 32767);
+    static const float partial[3][2] = {{1.0f, 1.0f}, {2.0f, 0.30f}, {3.0f, 0.10f}};  // {ratio, level}
+    for (int i = 0; start + i < total; i++) {
+        float t = (float)i / RATE;
+        float env = fminf(1.0f, t / 0.004f) * expf(-t / decay_s);
+        float v = 0;
+        for (int k = 0; k < 3; k++) v += partial[k][1] * sinf(2 * (float)M_PI * hz * partial[k][0] * t);
+        int mixed = out[start + i] + (int)(v * amp * env * 32767 / 1.4f);
+        out[start + i] = (int16_t)(mixed > 32767 ? 32767 : mixed < -32768 ? -32768 : mixed);
     }
-    return n;
 }
 
 static void beep_task(void *arg)
 {
-    static int16_t pcm[RATE / 4];
+    int16_t *pcm = heap_caps_malloc(sizeof(int16_t) * RATE, MALLOC_CAP_SPIRAM);  // 1 s: tones plus silence; not internal RAM
+    if (!pcm) {
+        snprintf(status, sizeof(status), "no memory for the chime");
+        vTaskDelete(NULL);
+    }
     for (;;) {
         ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
-        esp_codec_dev_sample_info_t fs = {.sample_rate = RATE, .channel = 1, .bits_per_sample = 16};
-        if (esp_codec_dev_open(dev, &fs) != ESP_CODEC_DEV_OK) {
-            ESP_LOGW(TAG, "codec open failed");
-            continue;
-        }
-        esp_codec_dev_set_out_vol(dev, BEEP_VOLUME);
-        int n = tone(pcm, RATE * 7 / 100, 1047.0f, 0.5f);  // C6 then E6
-        n += tone(pcm + n, RATE * 11 / 100, 1319.0f, 0.5f);
-        esp_codec_dev_write(dev, pcm, n * sizeof(int16_t));
-        memset(pcm, 0, 1600);  // flush the DMA with silence before powering the DAC down
-        esp_codec_dev_write(dev, pcm, 1600);
-        esp_codec_dev_close(dev);
+        int rc = esp_codec_dev_set_out_vol(out_dev, BEEP_VOLUME);
+        int n = RATE * 8 / 10;  // 0.8 s: a rising fifth, G5 then D6, the second note ringing over the first
+        memset(pcm, 0, sizeof(int16_t) * n);
+        bell(pcm, n, 0, 784.0f, 0.6f, 0.12f);
+        bell(pcm, n, RATE * 13 / 100, 1175.0f, 0.6f, 0.16f);
+        for (int i = 0; i < RATE / 100; i++) pcm[n - 1 - i] = (int16_t)(pcm[n - 1 - i] * i / (RATE / 100));  // fade the tail: no click
+        int w = esp_codec_dev_write(out_dev, pcm, n * sizeof(int16_t));
+        memset(pcm, 0, sizeof(int16_t) * RATE / 10);
+        esp_codec_dev_write(out_dev, pcm, sizeof(int16_t) * RATE / 10);  // silence flushes the queue
+        snprintf(status, sizeof(status), "played %d samples (vol %d, write %d)", n, rc, w);
+        ESP_LOGI(TAG, "%s", status);
     }
 }
 
 void beep_init(i2c_master_bus_handle_t bus)
 {
-    i2s_chan_handle_t tx = NULL;
+    int ldo = scan_audio_power();
+    snprintf(status, sizeof(status), "ldo0x90 was 0x%02x", ldo & 0xff);
+
+    i2s_chan_handle_t tx = NULL, rx = NULL;
     i2s_chan_config_t cc = I2S_CHANNEL_DEFAULT_CONFIG(I2S_NUM_0, I2S_ROLE_MASTER);
-    if (i2s_new_channel(&cc, &tx, NULL) != ESP_OK) return;
     i2s_std_config_t sc = {
         .clk_cfg = I2S_STD_CLK_DEFAULT_CONFIG(RATE),
         .slot_cfg = I2S_STD_PHILIPS_SLOT_DEFAULT_CONFIG(I2S_DATA_BIT_WIDTH_16BIT, I2S_SLOT_MODE_STEREO),
-        .gpio_cfg = {.mclk = AUDIO_MCLK, .bclk = AUDIO_BCLK, .ws = AUDIO_LRCK, .dout = AUDIO_DATA_TO_CODEC, .din = I2S_GPIO_UNUSED},
+        .gpio_cfg = {.mclk = AUDIO_MCLK, .bclk = AUDIO_BCLK, .ws = AUDIO_LRCK, .dout = AUDIO_DATA_TO_CODEC, .din = AUDIO_DATA_FROM_CODEC},
     };
-    if (i2s_channel_init_std_mode(tx, &sc) != ESP_OK) return;
+    if (i2s_new_channel(&cc, &tx, &rx) != ESP_OK || i2s_channel_init_std_mode(tx, &sc) != ESP_OK ||
+        i2s_channel_init_std_mode(rx, &sc) != ESP_OK) {
+        snprintf(status, sizeof(status), "i2s init failed");
+        return;
+    }
+    i2s_channel_enable(tx);  // clocks must run before the ES8311 is configured
+    i2s_channel_enable(rx);
 
+    audio_codec_i2s_cfg_t dc = {.port = I2S_NUM_0, .rx_handle = rx, .tx_handle = tx};
+    const audio_codec_data_if_t *data = audio_codec_new_i2s_data(&dc);
     audio_codec_i2c_cfg_t ic = {.port = I2C_NUM_0, .addr = ES8311_CODEC_DEFAULT_ADDR, .bus_handle = bus};
     const audio_codec_ctrl_if_t *ctrl = audio_codec_new_i2c_ctrl(&ic);
     const audio_codec_gpio_if_t *gpio = audio_codec_new_gpio();
     es8311_codec_cfg_t ec = {
-        .ctrl_if = ctrl, .gpio_if = gpio, .codec_mode = ESP_CODEC_DEV_WORK_MODE_DAC,
+        .ctrl_if = ctrl, .gpio_if = gpio, .codec_mode = ESP_CODEC_DEV_WORK_MODE_BOTH,
         .pa_pin = -1, .use_mclk = true, .hw_gain = {.pa_voltage = 5.0f, .codec_dac_voltage = 3.3f},
     };
     const audio_codec_if_t *codec = es8311_codec_new(&ec);
-    audio_codec_i2s_cfg_t dc = {.port = I2S_NUM_0, .tx_handle = tx};
-    const audio_codec_data_if_t *data = audio_codec_new_i2s_data(&dc);
     esp_codec_dev_cfg_t cfg = {.dev_type = ESP_CODEC_DEV_TYPE_OUT, .codec_if = codec, .data_if = data};
-    dev = esp_codec_dev_new(&cfg);
-    if (!dev) {
-        ESP_LOGW(TAG, "no codec");
+    out_dev = esp_codec_dev_new(&cfg);
+    cfg.dev_type = ESP_CODEC_DEV_TYPE_IN;
+    esp_codec_dev_handle_t in_dev = esp_codec_dev_new(&cfg);
+    if (!out_dev || !in_dev) {
+        snprintf(status, sizeof(status), "no codec (es8311 not found on i2c?)");
+        ESP_LOGW(TAG, "%s", status);
         return;
     }
+    esp_codec_set_disable_when_closed(out_dev, false);
+    esp_codec_set_disable_when_closed(in_dev, false);
+    esp_codec_dev_sample_info_t fs = {.sample_rate = RATE, .channel = 1, .bits_per_sample = 16};
+    int o1 = esp_codec_dev_open(out_dev, &fs);
+    int o2 = esp_codec_dev_open(in_dev, &fs);
+    snprintf(status, sizeof(status), "ldo0x90 was 0x%02x; opened out %d in %d", ldo & 0xff, o1, o2);
     xTaskCreate(beep_task, "beep", 4096, NULL, 3, &task);
 }
 
