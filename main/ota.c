@@ -14,6 +14,8 @@
 #include "nvs.h"
 
 #include "esp_heap_caps.h"
+#include "esp_timer.h"
+#include "esp_wifi.h"
 #include "herdr.h"
 #include "scan.h"
 
@@ -137,6 +139,47 @@ static esp_err_t beep_get(httpd_req_t *r)
     return httpd_resp_sendstr(r, beep_status());
 }
 
+// GET /stats?t=<token>: heap, PSRAM and per-task stack headroom, as plain text (memory review).
+static esp_err_t stats_get(httpd_req_t *r)
+{
+    char q[48] = "", t[24] = "";
+    httpd_req_get_url_query_str(r, q, sizeof(q));
+    if (httpd_query_key_value(q, "t", t, sizeof(t)) != ESP_OK || strcmp(t, token)) {
+        httpd_resp_send_err(r, HTTPD_401_UNAUTHORIZED, "bad token");
+        return ESP_FAIL;
+    }
+    UBaseType_t n = uxTaskGetNumberOfTasks();
+    TaskStatus_t *ts = malloc(n * sizeof(TaskStatus_t));
+    char *o = malloc(3072);
+    if (!ts || !o) {
+        free(ts);
+        free(o);
+        httpd_resp_send_err(r, HTTPD_500_INTERNAL_SERVER_ERROR, "no memory");
+        return ESP_FAIL;
+    }
+    n = uxTaskGetSystemState(ts, n, NULL);
+    int len = 0;
+    wifi_ap_record_t ap;
+    int rssi = esp_wifi_sta_get_ap_info(&ap) == ESP_OK ? ap.rssi : 0;
+    len += snprintf(o + len, 3072 - len, "uptime_s %lld  reset_reason %d  rssi %d\n", esp_timer_get_time() / 1000000, (int)esp_reset_reason(), rssi);
+    static const struct { const char *name; uint32_t caps; } regions[] = {
+        {"internal", MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT}, {"dma", MALLOC_CAP_DMA}, {"psram", MALLOC_CAP_SPIRAM}};
+    for (int i = 0; i < 3; i++)
+        len += snprintf(o + len, 3072 - len, "%-8s total %7u free %7u min_free %7u largest %7u\n", regions[i].name,
+                        (unsigned)heap_caps_get_total_size(regions[i].caps), (unsigned)heap_caps_get_free_size(regions[i].caps),
+                        (unsigned)heap_caps_get_minimum_free_size(regions[i].caps),
+                        (unsigned)heap_caps_get_largest_free_block(regions[i].caps));
+    len += snprintf(o + len, 3072 - len, "tasks %u (name prio stack_free_bytes)\n", (unsigned)n);
+    for (UBaseType_t i = 0; i < n && len < 3072 - 80; i++)
+        len += snprintf(o + len, 3072 - len, "  %-16s %2u %6u\n", ts[i].pcTaskName, (unsigned)ts[i].uxCurrentPriority,
+                        (unsigned)ts[i].usStackHighWaterMark);
+    httpd_resp_set_type(r, "text/plain");
+    esp_err_t e = httpd_resp_send(r, o, len);
+    free(ts);
+    free(o);
+    return e;
+}
+
 // Canned bridge line for README screenshots (/screen?demo=1): made-up tab names, one of each state.
 static const char DEMO_LINE[] =
     "{\"agents\":["
@@ -205,6 +248,8 @@ void herdr_ota_start(const char *ip)
     httpd_register_uri_handler(server, &pr);
     httpd_uri_t bp = {.uri = "/beep", .method = HTTP_GET, .handler = beep_get};
     httpd_register_uri_handler(server, &bp);
+    httpd_uri_t st = {.uri = "/stats", .method = HTTP_GET, .handler = stats_get};
+    httpd_register_uri_handler(server, &st);
     httpd_uri_t sc = {.uri = "/screen", .method = HTTP_GET, .handler = screen_get};
     httpd_register_uri_handler(server, &sc);
 }
