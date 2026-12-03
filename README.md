@@ -9,6 +9,8 @@ A desk status panel for [herdr](https://herdr.dev) agents, built on the [Wavesha
 - Landscape layout (480x320). To turn it 180 degrees, flip the mirror flags in `main/main.c` (display and touch).
 - Tap an agent to see its screen (coloured, monospace). Tap options to answer a blocked prompt, including multi-select prompts with Next/Submit.
 - A waiting queue and an alert bar show how long agents have been blocked.
+- Dark and light theme follow the Mac's appearance (the bridge reports it). The backlight is 100% in dark and 60% in light (`BRIGHT_DARK` and `BRIGHT_LIGHT` in `main/herdr_ui.c`).
+- Each agent row shows its context fill (tokens and percent of a 1M window). The screen turns off with the Mac's display and wakes on touch or when an agent starts waiting. A short chime plays when an agent finishes.
 - Opening a finished ("done") agent on the device marks it idle.
 
 ## How it works
@@ -53,9 +55,9 @@ The footer shows `<ip>  ota:<token>`. Then:
 tools/ota.sh <ip> <token>
 ```
 
-There are two app slots with rollback. A new image must run for 20 seconds to be kept.
+There are two app slots with rollback. A new image is kept once Wi-Fi is up and it has run for 20 seconds. Otherwise the next reset rolls back.
 
-Debug endpoints on the same port (token required): `GET /screen?t=<token>` returns the LCD as a PPM (add `&demo=1` for canned data with a masked footer), `GET /beep?t=<token>` plays the chime, `GET /stats?t=<token>` shows heap, PSRAM and task stack headroom, `GET /frame?t=<token>` the last camera frame.
+Debug endpoints on the same port (token required): `GET /screen?t=<token>` returns the LCD as a PPM (add `&demo=1` for canned data with a masked footer, and `&theme=light` or `&theme=dark` to pick the theme), `GET /beep?t=<token>` plays the chime, `GET /stats?t=<token>` shows heap, PSRAM and task stack headroom, `GET /frame?t=<token>` the last camera frame.
 
 ## Layout
 
