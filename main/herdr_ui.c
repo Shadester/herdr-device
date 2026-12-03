@@ -684,7 +684,7 @@ void herdr_ui_start(void)
     lv_obj_move_background(hit);
 
     wait_pill = lv_obj_create(scr);
-    lv_obj_set_size(wait_pill, LV_SIZE_CONTENT, 24);
+    lv_obj_set_size(wait_pill, LV_SIZE_CONTENT, 20);
     lv_obj_set_style_bg_color(wait_pill, lv_color_hex(COL_RED), 0);
     lv_obj_set_style_radius(wait_pill, LV_RADIUS_CIRCLE, 0);
     lv_obj_set_style_border_width(wait_pill, 0, 0);
@@ -693,7 +693,7 @@ void herdr_ui_start(void)
     lv_obj_remove_flag(wait_pill, LV_OBJ_FLAG_SCROLLABLE);
     wait_lbl = sized_label(wait_pill, "", 0xffffff, F_MD);
     lv_obj_center(wait_lbl);
-    lv_obj_align(wait_pill, LV_ALIGN_TOP_RIGHT, -8, 10);
+    lv_obj_align(wait_pill, LV_ALIGN_BOTTOM_RIGHT, -6, -1);  // footer: the header row is full
     lv_obj_add_flag(wait_pill, LV_OBJ_FLAG_HIDDEN);
 
     lbl5 = sized_label(scr, "5h  --", COL_TEXT, F_SM);
