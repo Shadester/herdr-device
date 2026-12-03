@@ -150,7 +150,8 @@ void app_main(void)
     ESP_ERROR_CHECK(esp_lcd_touch_new_i2c_ft5x06(touch_io, &touch_cfg, &touch));
 
     // LVGL
-    const lvgl_port_cfg_t lvgl_cfg = ESP_LVGL_PORT_INIT_CONFIG();
+    lvgl_port_cfg_t lvgl_cfg = ESP_LVGL_PORT_INIT_CONFIG();
+    lvgl_cfg.task_stack = 9216;  // default 7168 left 1.5 KB free: spans, cJSON-driven rebuilds and snapshots are deep
     ESP_ERROR_CHECK(lvgl_port_init(&lvgl_cfg));
     const lvgl_port_display_cfg_t disp_cfg = {
         .io_handle = panel_io,

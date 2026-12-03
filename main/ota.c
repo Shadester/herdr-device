@@ -237,7 +237,7 @@ void herdr_ota_start(const char *ip)
     if (server) return;
     httpd_config_t cfg = HTTPD_DEFAULT_CONFIG();
     cfg.server_port = 8080;
-    cfg.stack_size = 8192;
+    cfg.stack_size = 12288;  // /screen renders the LVGL snapshot in this task: 8 KB left 1 KB free
     cfg.recv_wait_timeout = 15;
     if (httpd_start(&server, &cfg) != ESP_OK) return;
     httpd_uri_t uri = {.uri = "/ota", .method = HTTP_POST, .handler = ota_post};
