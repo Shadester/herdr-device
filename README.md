@@ -23,8 +23,14 @@ Wi-Fi credentials come from a Wi-Fi QR code scanned by the same camera.
 
 - [Waveshare ESP32-S3-Touch-LCD-3.5-C](https://docs.waveshare.com/ESP32-S3-Touch-LCD-3.5) (the camera model)
 - ESP-IDF v5.5.4
-- A Mac running herdr with the Heeler plugin, with Remote Login enabled
+- A Mac running [herdr](https://herdr.dev) with the [Heeler](https://github.com/ZingerLittleBee/Heeler) herdr plugin installed (it shows the pairing QR and the usage cache), with Remote Login enabled
 - `brew install qrencode` for the Wi-Fi QR helper
+
+Install the Heeler plugin once (this is the Heeler iOS app's herdr plugin; you don't need the phone app):
+
+```sh
+herdr plugin install ZingerLittleBee/Heeler/plugin --ref main --yes
+```
 
 ## Build and flash
 
