@@ -49,6 +49,12 @@ static void backlight_init(void)
     ESP_ERROR_CHECK(ledc_channel_config(&c));
 }
 
+void herdr_backlight(bool on)
+{
+    ledc_set_duty(LEDC_LOW_SPEED_MODE, LEDC_CHANNEL_0, on ? BL_MAX_DUTY : 0);
+    ledc_update_duty(LEDC_LOW_SPEED_MODE, LEDC_CHANNEL_0);
+}
+
 // Expander pin 1 resets LCD and touch. First I2C transaction can fail, so retry.
 static void lcd_reset(i2c_master_bus_handle_t bus)
 {

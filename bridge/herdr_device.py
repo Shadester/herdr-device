@@ -222,6 +222,18 @@ def usage():
         return None
 
 
+def display_asleep():
+    """True when the Mac's screen is off (display sleep, lid closed), None if unknown. Lets the device follow it."""
+    try:
+        import ctypes
+        cg = ctypes.CDLL("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics")
+        cg.CGMainDisplayID.restype = ctypes.c_uint32
+        cg.CGDisplayIsAsleep.argtypes = [ctypes.c_uint32]
+        return bool(cg.CGDisplayIsAsleep(cg.CGMainDisplayID()))
+    except Exception:
+        return None
+
+
 def tab_labels():
     """tab_id -> the name shown on the herdr tab (what the user called it)."""
     try:
@@ -305,9 +317,9 @@ def main():
             agents = list_agents()
             ids = {a["pane_id"] for a in agents}
             out, view = snapshot(agents, tab_labels(), watch, seen)
-            line = {"agents": out, "view": view, "usage": usage_val}
+            line = {"agents": out, "view": view, "usage": usage_val, "asleep": display_asleep()}
         except Exception as e:  # herdr down: keep heartbeat so device shows the reason
-            line = {"agents": [], "view": None, "usage": usage_val, "error": sanitize(str(e))[:80]}
+            line = {"agents": [], "view": None, "usage": usage_val, "asleep": display_asleep(), "error": sanitize(str(e))[:80]}
         sys.stdout.write(json.dumps(line, separators=(",", ":")) + "\n")
         sys.stdout.flush()
         # wait up to one tick for device input; stdin EOF = device gone, exit

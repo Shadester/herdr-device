@@ -474,6 +474,24 @@ static void set_waiting(int n)
     }
 }
 
+// Screen follows the Mac: the bridge reports when the Mac's display is asleep. A touch or a newly
+// blocked agent lights it for WAKE_MS. No fresh line (offline) = stay on, so problems stay visible.
+#define WAKE_MS 30000
+static volatile bool mac_asleep;
+static volatile uint32_t last_line_ms, wake_until_ms;
+
+static void backlight_timer(lv_timer_t *t)
+{
+    (void)t;
+    uint32_t now = lv_tick_get();
+    bool stale = now - last_line_ms > 15000;
+    bool touched = lv_display_get_inactive_time(NULL) < WAKE_MS;
+    bool on = !mac_asleep || stale || touched || (int32_t)(wake_until_ms - now) > 0;
+    static int last = -1;
+    if (on != last) herdr_backlight(on);
+    last = on;
+}
+
 static void set_meter(lv_obj_t *lbl, lv_obj_t *bar, const char *name, int pct, const char *extra)
 {
     if (pct < 0) {
@@ -512,6 +530,12 @@ void herdr_ui_on_line(const char *json)
         }
     }
     set_waiting(waiting);
+    static int prev_waiting;
+    if (waiting > prev_waiting) wake_until_ms = lv_tick_get() + WAKE_MS;
+    prev_waiting = waiting;
+    cJSON *asleep = cJSON_GetObjectItem(root, "asleep");
+    mac_asleep = cJSON_IsBool(asleep) && cJSON_IsTrue(asleep);
+    last_line_ms = lv_tick_get();
 
     if (cJSON_IsObject(usage)) {
         cJSON *h5 = cJSON_GetObjectItem(usage, "h5"), *d7 = cJSON_GetObjectItem(usage, "d7");
@@ -663,6 +687,8 @@ static lv_obj_t *meter_bar(lv_obj_t *parent, int x)
 void herdr_ui_start(void)
 {
     scr = lv_screen_active();
+    last_line_ms = lv_tick_get();
+    lv_timer_create(backlight_timer, 500, NULL);
     mono = lv_tiny_ttf_create_data_ex(mono_ttf_start, mono_ttf_end - mono_ttf_start, 12, LV_FONT_KERNING_NONE, 256);
     lv_obj_set_style_bg_color(scr, lv_color_hex(COL_BG), 0);
     lv_obj_remove_flag(scr, LV_OBJ_FLAG_SCROLLABLE);
