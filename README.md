@@ -1,6 +1,6 @@
 # herdr-device
 
-A desk status panel for [herdr](https://herdr.dev) agents, built on the Waveshare ESP32-S3-Touch-LCD-3.5-C (ESP-IDF 5.5, LVGL 9).
+A desk status panel for [herdr](https://herdr.dev) agents, built on the [Waveshare ESP32-S3-Touch-LCD-3.5-C](https://docs.waveshare.com/ESP32-S3-Touch-LCD-3.5) (ESP-IDF 5.5, LVGL 9).
 
 <img src="docs/screenshot.png" alt="Agent list on the device" width="480">
 
@@ -19,7 +19,7 @@ Wi-Fi credentials come from a Wi-Fi QR code scanned by the same camera.
 
 ## Requirements
 
-- Waveshare ESP32-S3-Touch-LCD-3.5-C (the camera model)
+- [Waveshare ESP32-S3-Touch-LCD-3.5-C](https://docs.waveshare.com/ESP32-S3-Touch-LCD-3.5) (the camera model)
 - ESP-IDF v5.5.4
 - A Mac running herdr with the Heeler plugin, with Remote Login enabled
 - `brew install qrencode` for the Wi-Fi QR helper
