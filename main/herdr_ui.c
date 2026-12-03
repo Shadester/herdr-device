@@ -212,9 +212,42 @@ static void on_more(lv_event_t *e)
     lv_async_call(rerender, NULL);
 }
 
+// Long-press on the status text opens a small chooser (child of scr, so a theme rebuild removes it).
+static lv_obj_t *forget_dlg;
+static lv_obj_t *button(lv_obj_t *parent, const char *text, uint32_t bg, uint32_t fg, int grow, const char *key, lv_event_cb_t cb);
+
+static void on_forget(lv_event_t *e)
+{
+    int what = (int)(intptr_t)lv_event_get_user_data(e);  // 0 cancel, 1 pairing, 2 Wi-Fi and pairing
+    lv_obj_delete_async(forget_dlg);
+    forget_dlg = NULL;
+    if (what) herdr_net_unpair(what == 2);
+}
+
 static void on_unpair(lv_event_t *e)
 {
-    herdr_net_unpair();
+    if (forget_dlg) return;
+    forget_dlg = lv_obj_create(scr);
+    lv_obj_set_size(forget_dlg, LV_PCT(100), LV_PCT(100));
+    lv_obj_set_style_radius(forget_dlg, 0, 0);
+    lv_obj_set_style_border_width(forget_dlg, 0, 0);
+    lv_obj_set_style_bg_color(forget_dlg, lv_color_hex(COL_BG), 0);
+    lv_obj_set_flex_flow(forget_dlg, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_flex_align(forget_dlg, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_row(forget_dlg, 10, 0);
+    lv_obj_set_style_pad_hor(forget_dlg, 60, 0);
+    lv_obj_remove_flag(forget_dlg, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_t *t = sized_label(forget_dlg, "Forget", COL_TEXT, F_LG);
+    lv_obj_set_style_pad_bottom(t, 4, 0);
+    static const struct { const char *text; int what; } opt[] = {
+        {"Pairing only", 1}, {"Wi-Fi and pairing", 2}, {"Cancel", 0}};
+    for (int i = 0; i < 3; i++) {
+        lv_obj_t *b = button(forget_dlg, opt[i].text, i == 1 ? COL_RED_BG : COL_CARD, i == 1 ? COL_RED : COL_TEXT, 0,
+                             NULL, on_forget);
+        lv_obj_set_width(b, LV_PCT(100));
+        lv_obj_remove_event_cb(b, on_forget);  // button() passes a key string; use our int instead
+        lv_obj_add_event_cb(b, on_forget, LV_EVENT_CLICKED, (void *)(intptr_t)opt[i].what);
+    }
 }
 
 // ---------- widgets ----------

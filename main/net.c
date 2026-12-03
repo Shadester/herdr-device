@@ -61,7 +61,7 @@ void herdr_flash_run(void (*fn)(void *), void *arg)
 
 static QueueHandle_t taps;
 static EventGroupHandle_t wifi_ev;
-static atomic_bool unpair_req;  // set from the UI task, read by the ssh task
+static atomic_int unpair_req;  // 0 none, 1 forget the Mac, 2 forget the Mac and Wi-Fi  // set from the UI task, read by the ssh task
 #define WIFI_UP BIT0
 
 typedef struct {
@@ -368,9 +368,9 @@ static void ssh_task(void *arg)
         if (!pair_load(&cfg)) pair_until_done(&cfg);
         run_once(&cfg, line);
         if (unpair_req) {
-            unpair_req = false;
+            if (unpair_req == 2) wifi_forget();
+            unpair_req = 0;
             pair_clear();
-            wifi_forget();
             continue;
         }
         vTaskDelay(pdMS_TO_TICKS(5000));
@@ -385,9 +385,9 @@ void herdr_net_send_key(const char *id, const char *key)
     xQueueSend(taps, &t, 0);
 }
 
-void herdr_net_unpair(void)
+void herdr_net_unpair(bool wifi_too)
 {
-    unpair_req = true;
+    unpair_req = wifi_too ? 2 : 1;
 }
 
 // An image that survived 20 s counts as good (crash loops revert), whether or not the Mac is paired.

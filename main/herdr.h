@@ -28,7 +28,7 @@ void herdr_ota_start(const char *ip);      // HTTP push endpoint; shows ip + tok
 
 // Network (net.c)
 void herdr_net_start(void);
-void herdr_net_unpair(void);                // forget the Mac, go back to pairing
+void herdr_net_unpair(bool wifi_too);       // forget the Mac (and Wi-Fi), go back to pairing
 void herdr_net_send_key(const char *id, const char *key);  // queued, dropped if full
 uint16_t *herdr_ui_screenshot(int *w, int *h);  // RGB565 snapshot of the screen (PSRAM); free with heap_caps_free
 
