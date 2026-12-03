@@ -2,6 +2,8 @@
 
 A desk status panel for [herdr](https://herdr.dev) agents, built on the Waveshare ESP32-S3-Touch-LCD-3.5-C (ESP-IDF 5.5, LVGL 9).
 
+<img src="docs/screenshot.png" alt="Agent list on the device" width="320">
+
 - Lists your herdr agents with their tab names and state (working, blocked, done, idle).
 - Shows Claude plan usage (5 h and 7 d).
 - Tap an agent to see its screen (coloured, monospace). Tap options to answer a blocked prompt, including multi-select prompts with Next/Submit.
@@ -58,6 +60,7 @@ There are two app slots with rollback. A new image must run for 20 seconds to be
 - `main/scan.c`: camera and QR decode
 - `main/herdr_ui.c`: LVGL UI
 - `main/ota.c`: OTA endpoint
+- `docs/screenshot.png`: grab a new one with `curl "http://<ip>:8080/screen?t=<token>" -o s.ppm` and convert it to PNG
 - `CLAUDE.md`: hardware notes, pins and gotchas
 
 ## License
