@@ -49,10 +49,26 @@ static void backlight_init(void)
     ESP_ERROR_CHECK(ledc_channel_config(&c));
 }
 
+static int bl_duty = BL_MAX_DUTY;
+static bool bl_on = true;
+
+static void bl_apply(void)
+{
+    ledc_set_duty(LEDC_LOW_SPEED_MODE, LEDC_CHANNEL_0, bl_on ? bl_duty : 0);
+    ledc_update_duty(LEDC_LOW_SPEED_MODE, LEDC_CHANNEL_0);
+}
+
 void herdr_backlight(bool on)
 {
-    ledc_set_duty(LEDC_LOW_SPEED_MODE, LEDC_CHANNEL_0, on ? BL_MAX_DUTY : 0);
-    ledc_update_duty(LEDC_LOW_SPEED_MODE, LEDC_CHANNEL_0);
+    bl_on = on;
+    bl_apply();
+}
+
+// Brightness 1..100 %, applied now if the backlight is on.
+void herdr_brightness(int pct)
+{
+    bl_duty = BL_MAX_DUTY * pct / 100;
+    bl_apply();
 }
 
 // Expander pin 1 resets LCD and touch. First I2C transaction can fail, so retry.

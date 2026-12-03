@@ -542,10 +542,14 @@ static void set_meter(meter_t *m, int pct, const char *reset)
 static void build_screen(void);
 
 // Switch palette and rebuild the whole screen (only while not pairing: the camera preview lives in body).
+#define BRIGHT_DARK 100   // backlight %, tune by eye
+#define BRIGHT_LIGHT 60
+
 static void set_theme(bool dark)
 {
     if (cam || dark == (th == &T_DARK)) return;
     th = dark ? &T_DARK : &T_LIGHT;
+    herdr_brightness(dark ? BRIGHT_DARK : BRIGHT_LIGHT);
     lv_obj_clean(scr);  // also stops the alert pulse (its target is deleted)
     hint_lbl = scan_lbl = NULL;
     build_screen();
