@@ -1,6 +1,7 @@
 // Camera QR scanner for the Heeler pairing code. OV5640 grayscale -> quirc.
 #include "scan.h"
 
+#include <stdatomic.h>
 #include <string.h>
 
 #include "esp_camera.h"
@@ -47,7 +48,7 @@ static struct {
     size_t cap;
     SemaphoreHandle_t go, done;
     TaskHandle_t task;
-    volatile bool busy, found, quit;
+    atomic_bool busy, found, quit;  // shared between the scan loop and the decoder task
     seen_t seen;
     unsigned frame;
 } D;
@@ -295,10 +296,8 @@ bool scan_inject(const char *code)
 bool scan_code(char *out, size_t cap)
 {
     bool ok = false;
-    memset(&D, 0, sizeof(D) - sizeof(D.work));  // keep the work buffer across scans
-    static uint8_t *work;
-    if (!work) work = heap_caps_malloc(W * H, MALLOC_CAP_SPIRAM);
-    D.work = work;
+    memset(&D, 0, sizeof(D));
+    D.work = heap_caps_malloc(W * H, MALLOC_CAP_SPIRAM);  // 768 KB, only while scanning (freed at out:)
     D.q = quirc_new();
     D.qf = quirc_new();
     D.data = heap_caps_malloc(sizeof(*D.data), MALLOC_CAP_SPIRAM);
@@ -380,6 +379,9 @@ bool scan_code(char *out, size_t cap)
     camera_power(false);
 out:
     D.out = NULL;
+    uint8_t *work = D.work;  // /frame may still be reading it for a moment: debug endpoint, harmless garbage at worst
+    D.work = NULL;
+    heap_caps_free(work);
     if (D.q) quirc_destroy(D.q);
     if (D.qf) quirc_destroy(D.qf);
     free(D.data);

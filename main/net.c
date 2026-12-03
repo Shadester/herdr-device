@@ -2,6 +2,7 @@
 // The channel runs bridge/herdr_device.py inline (no install on the Mac) and streams JSON
 // lines; taps are written back as JSON lines.
 #include <stdlib.h>
+#include <stdatomic.h>
 #include <string.h>
 
 #include "esp_event.h"
@@ -60,7 +61,7 @@ void herdr_flash_run(void (*fn)(void *), void *arg)
 
 static QueueHandle_t taps;
 static EventGroupHandle_t wifi_ev;
-static volatile bool unpair_req;
+static atomic_bool unpair_req;  // set from the UI task, read by the ssh task
 #define WIFI_UP BIT0
 
 typedef struct {

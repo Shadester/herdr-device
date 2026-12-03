@@ -4,6 +4,7 @@
 // agent's screen: the prompt's question, tappable option cards and a fixed action bar.
 #include <stdio.h>
 #include <stdlib.h>
+#include <stdatomic.h>
 #include <string.h>
 
 #include "cJSON.h"
@@ -497,8 +498,8 @@ static void set_waiting(int n)
 // Screen follows the Mac: the bridge reports when the Mac's display is asleep. A touch or a newly
 // blocked agent lights it for WAKE_MS. No fresh line (offline) = stay on, so problems stay visible.
 #define WAKE_MS 30000
-static volatile bool mac_asleep;
-static volatile uint32_t last_line_ms, wake_until_ms;
+static atomic_bool mac_asleep;  // written by the ssh task, read by the LVGL timer
+static _Atomic uint32_t last_line_ms, wake_until_ms;
 
 static void backlight_timer(lv_timer_t *t)
 {

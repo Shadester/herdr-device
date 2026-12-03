@@ -250,7 +250,9 @@ def usage():
         if r7:  # weekday + time, e.g. "Thu 14:00"
             out["d7_reset"] = datetime.fromisoformat(r7.replace("Z", "+00:00")).astimezone().strftime("%a %H:%M")
         return out
-    except Exception as e:  # leave a trace: this runs headless over ssh, so a silent None is hard to debug
+    except Exception as e:
+        if not os.environ.get("HERDR_DEVICE_DEBUG"):  # opt-in trace: this runs headless over ssh
+            return None
         try:
             with open("/tmp/herdr-device-usage.log", "w") as f:
                 f.write(f"{datetime.now()} {type(e).__name__}: {e}\n")

@@ -213,6 +213,7 @@ ssh_session pair_connect(const pair_cfg_t *cfg, ssh_key key, char *err, size_t e
         int no = 0, yes = 1;
         long timeout = 8;
         unsigned port = cfg->port;
+// Set one libssh option and log a failure (a wrong option otherwise surfaces much later as a connect error).
 #define OPT(...) do { int r_ = ssh_options_set(s, __VA_ARGS__); if (r_) ESP_LOGW(TAG, "option %s -> %d", #__VA_ARGS__, r_); } while (0)
         OPT(SSH_OPTIONS_HOST, cfg->addrs[i]);
         OPT(SSH_OPTIONS_PORT, &port);

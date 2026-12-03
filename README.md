@@ -55,7 +55,7 @@ tools/ota.sh <ip> <token>
 
 There are two app slots with rollback. A new image must run for 20 seconds to be kept.
 
-Debug endpoints on the same port (token required): `GET /screen?t=<token>` returns the LCD as a PPM (add `&demo=1` for canned data with a masked footer), `GET /beep?t=<token>` plays the chime, `GET /frame?t=<token>` the last camera frame.
+Debug endpoints on the same port (token required): `GET /screen?t=<token>` returns the LCD as a PPM (add `&demo=1` for canned data with a masked footer), `GET /beep?t=<token>` plays the chime, `GET /stats?t=<token>` shows heap, PSRAM and task stack headroom, `GET /frame?t=<token>` the last camera frame.
 
 ## Layout
 

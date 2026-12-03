@@ -91,3 +91,9 @@ Header: 2x16. GPIO 19/20 are USB D-/D+, GPIO 0 is BOOT strapping. 9-11 are SD, 1
 ## Rules
 
 - Never push to a remote without explicit permission.
+
+## Memory
+
+- **Internal RAM is the limit, not PSRAM.** Of the chip's 512 KB SRAM about 340 KB is usable; PSRAM (8 MB) and flash (1.95 MB image in a 3 MB slot) have plenty of room. Wi-Fi/lwIP buffers, LVGL's heap and any malloc over 4 KB go to PSRAM (`SPIRAM_TRY_ALLOCATE_WIFI_LWIP`, `SPIRAM_MALLOC_ALWAYSINTERNAL=4096`, LVGL on the system heap). Keep DMA buffers and task stacks that touch flash in internal RAM.
+- Measure with `curl "http://<ip>:8080/stats?t=<token>"`: heap (internal, DMA, PSRAM), minimum free ever, largest free block, and free stack bytes per task. Baseline at idle, live: internal free about 80 KB, low-water mark about 78 KB, LVGL task 3.5 KB and httpd 5 KB free.
+- The new-image validation waits for Wi-Fi, so an image that boots but cannot get online rolls back on the next reset.
