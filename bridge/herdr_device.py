@@ -1,0 +1,327 @@
+#!/usr/bin/env python3
+"""Device bridge. Run by sshd as a forced command; speaks JSON lines on stdio.
+
+out: {"agents":[{id,title,status}], "view":{id,title,status,runs:[[[text,rgb]]],q,opts:[[key,label]]}|null,
+      "usage":{h5,d7,h5_reset}|null}      (one line per second, doubles as heartbeat)
+in:  {"id":"w1:p4","key":"1"}              (key: 1-9, esc, enter, left/right/up/down/tab)
+     {"watch":"w1:p4"} | {"watch":null}     (which agent's screen to stream as "view")
+"""
+import glob
+import json
+import os
+import re
+import selectors
+import shutil
+import subprocess
+import sys
+import threading
+import time
+from datetime import datetime, timezone
+
+# HERDR_BIN / HERDR_SOCKET_PATH come from the pairing code (v2 launcher); sshd PATH is minimal.
+HERDR = (os.environ.get("HERDR_BIN")
+         or ("/opt/homebrew/bin/herdr" if os.path.exists("/opt/homebrew/bin/herdr") else shutil.which("herdr")))
+HOME = os.path.expanduser("~")
+HEELER_CFG = f"{HOME}/.config/herdr/plugins/config/heeler"
+HEELER_GLOB = f"{HOME}/.config/herdr/plugins/github-installations/heeler-*/*/checkout/src/usage-query.js"
+TZ = "UTC"  # only affects daily buckets, which we ignore
+TICK_S = 1
+USAGE_EVERY_S = 300
+TEXT_LINES = 18
+KEYS = {*"123456789", "esc", "enter", "left", "right", "up", "down", "tab"}
+
+ANSI = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07]*\x07")
+OPTION = re.compile(r"^\s*[❯>]?\s*(\d)\.\s+(.+?)\s*$")
+
+
+def sanitize(s):
+    """Strip ANSI and non-ASCII (device font has no box/arrow glyphs)."""
+    s = ANSI.sub("", s)
+    return "".join(c if c == "\n" or 32 <= ord(c) < 127 else " " for c in s)
+
+
+RULE = re.compile(r"─{10,}")
+SGR = re.compile(r"\x1b\[([0-9;:]*)m")
+OTHER_ESC = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-ln-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)")
+# 16 basic colours, tuned for a dark background
+BASIC = ["6e7681", "f85149", "3fb950", "d29922", "58a6ff", "bc8cff", "56d4dd", "e6edf3",
+         "8b949e", "ff7b72", "56d364", "e3b341", "79c0ff", "d2a8ff", "76e3ea", "ffffff"]
+
+
+def tail_idx(plain, n=TEXT_LINES):
+    """Indexes of the lines worth showing: Claude's input box (rule, prompt, rule) and the status
+    line below it are chrome, not content, so cut from the second-to-last rule when only a few
+    lines follow it. Blank lines are dropped."""
+    end = len(plain)
+    rules = [i for i, l in enumerate(plain) if RULE.search(l)]
+    if len(rules) >= 2 and len(plain) - rules[-2] <= 10:
+        end = rules[-2]
+    return [i for i in range(end) if plain[i].strip()][-n:]
+
+
+def tail_text(raw, n=TEXT_LINES):
+    plain = [l.rstrip() for l in ANSI.sub("", raw).splitlines()]
+    return "\n".join(plain[i] for i in tail_idx(plain, n))
+
+
+def color_hex(params, cur):
+    """Foreground colour after one SGR sequence ("" = default)."""
+    p = [int(x) if x.isdigit() else 0 for x in params.replace(":", ";").split(";")] if params else [0]
+    i = 0
+    while i < len(p):
+        c = p[i]
+        if c in (0, 39):
+            cur = ""
+        elif 30 <= c <= 37:
+            cur = BASIC[c - 30]
+        elif 90 <= c <= 97:
+            cur = BASIC[c - 90 + 8]
+        elif c == 38 and i + 1 < len(p):
+            if p[i + 1] == 2 and i + 4 < len(p):
+                cur = "%02x%02x%02x" % tuple(min(255, v) for v in p[i + 2:i + 5])
+                i += 4
+            elif p[i + 1] == 5 and i + 2 < len(p):
+                n = p[i + 2]
+                if n < 16:
+                    cur = BASIC[n]
+                elif n < 232:
+                    n -= 16
+                    cur = "%02x%02x%02x" % tuple(0 if v == 0 else 55 + 40 * v for v in (n // 36, n // 6 % 6, n % 6))
+                else:
+                    g = 8 + 10 * (n - 232)
+                    cur = "%02x%02x%02x" % (g, g, g)
+                i += 2
+        i += 1
+    return cur
+
+
+def tail_runs(raw, n=24, width=100):
+    """The tail as colour runs: [[ [text, "rrggbb" or ""], ... ], ...] one list per line."""
+    lines = raw.splitlines()
+    plain = [ANSI.sub("", l).rstrip() for l in lines]
+    out = []
+    for i in tail_idx(plain, n):
+        runs, cur, used = [], "", 0
+        pos = 0
+        line = lines[i]
+        for m in re.finditer(SGR.pattern + "|" + OTHER_ESC.pattern, line):
+            seg = line[pos:m.start()]
+            pos = m.end()
+            if seg and used < width:
+                seg = sanitize(seg)[:width - used]
+                used += len(seg)
+                if runs and runs[-1][1] == cur:
+                    runs[-1][0] += seg
+                else:
+                    runs.append([seg, cur])
+            if m.group(1) is not None and line[m.start():m.end()].endswith("m"):
+                cur = color_hex(m.group(1), cur)
+        seg = sanitize(line[pos:])[:max(0, width - used)]
+        if seg:
+            if runs and runs[-1][1] == cur:
+                runs[-1][0] += seg
+            else:
+                runs.append([seg, cur])
+        if runs:
+            runs[-1][0] = runs[-1][0].rstrip()
+        out.append([r for r in runs if r[0]])
+    return out
+
+
+def parse_options(raw):
+    """Numbered options from the raw (pre-sanitize) screen text; last block wins.
+    Indented lines under an option are its description and are appended to the label."""
+    opts = []
+    in_opt = False
+    for line in raw.splitlines():
+        line = ANSI.sub("", line).strip("│ \t")  # Claude draws prompts inside a box
+        m = OPTION.match(line)
+        if m:
+            if m.group(1) == "1":
+                opts = []  # new list starts at 1
+            opts.append([m.group(1), sanitize(m.group(2).replace("✔", "x").replace("✓", "x")).strip()])
+            in_opt = True
+        elif in_opt and line.strip() and not re.search(r"(?i)enter to|esc to|↑|↓", line) \
+                and not re.fullmatch(r"[─━\-=\s]*", line) and line.strip() != "Submit":
+            if len(opts[-1][1]) < 200:
+                opts[-1][1] += "\n" + sanitize(line).strip()
+        else:
+            in_opt = False
+    return opts
+
+
+def parse_question(raw, n=3):
+    """The (up to n) lines just above the last numbered-option block: the prompt's question."""
+    pre, q, in_opt = [], [], False
+    for line in raw.splitlines():
+        line = ANSI.sub("", line).strip("│ \t")
+        m = OPTION.match(line)
+        if m:
+            if m.group(1) == "1" and not in_opt:
+                q = pre[-n:]
+            in_opt = True
+        elif in_opt and line.strip():
+            continue  # option description
+        elif line.strip() and not re.fullmatch(r"[─━\-=\s]*", line):
+            in_opt = False
+            pre.append(sanitize(line).strip())
+        else:
+            in_opt = False
+    return " ".join(q)
+
+
+def valid_command(cmd, agent_ids):
+    return (isinstance(cmd, dict) and cmd.get("key") in KEYS and cmd.get("id") in agent_ids)
+
+
+def valid_watch(cmd, agent_ids):
+    """{"watch": "<pane id>"} opens an agent's screen, {"watch": null} goes back to the list."""
+    return isinstance(cmd, dict) and "watch" in cmd and (cmd["watch"] is None or cmd["watch"] in agent_ids)
+
+
+def herdr(*args):
+    r = subprocess.run([HERDR, *args], capture_output=True, text=True, timeout=10)
+    if r.returncode:
+        raise RuntimeError(r.stderr.strip())
+    return r.stdout
+
+
+def list_agents():
+    return json.loads(herdr("agent", "list"))["result"]["agents"]
+
+
+def usage():
+    """5h / 7d plan utilisation via the Heeler plugin's cache. None if unavailable."""
+    qs = glob.glob(HEELER_GLOB)
+    if not qs:
+        return None
+    env = {**os.environ, "HERDR_PLUGIN_CONFIG_DIR": HEELER_CFG,
+           "HERDR_SOCKET_PATH": os.environ.get("HERDR_SOCKET_PATH", f"{HOME}/.config/herdr/herdr.sock")}
+    node = shutil.which("node") or "/opt/homebrew/bin/node"
+    try:
+        r = subprocess.run([node, qs[0], "--tz", TZ, "--claude-limits", "--no-codex-limits", "--no-agy-limits"],
+                           capture_output=True, text=True, timeout=20, env=env, cwd="/",
+                           stdin=subprocess.DEVNULL)
+        prog = next(p for p in json.loads(r.stdout)["programs"] if p["program"] == "claude")
+        w = {x["id"]: x for x in prog["usageLimits"]["windows"]}
+        reset = datetime.fromisoformat(w["fiveHour"]["resetsAt"].replace("Z", "+00:00")).astimezone()
+        return {"h5": round(w["fiveHour"]["usedPercent"]), "d7": round(w["sevenDay"]["usedPercent"]),
+                "h5_reset": reset.strftime("%H:%M")}
+    except Exception:
+        return None
+
+
+def tab_labels():
+    """tab_id -> the name shown on the herdr tab (what the user called it)."""
+    try:
+        return {t["tab_id"]: t["label"] for t in json.loads(herdr("tab", "list"))["result"]["tabs"]}
+    except Exception:
+        return {}
+
+
+def snapshot(agents, tabs=None, watch=None, seen=None):
+    """Agent rows, plus the screen tail + options of the one the device is watching (any status)."""
+    tabs = tabs or {}
+    out = [{"id": a["pane_id"],
+            "title": sanitize(tabs.get(a.get("tab_id")) or a.get("terminal_title_stripped") or a.get("agent", "?"))[:40],
+            "status": a["agent_status"]} for a in agents]
+    if seen is not None:  # "done" = finished, not yet looked at; opening the agent here counts as looking
+        for a in out:
+            if a["status"] != "done":
+                seen.discard(a["id"])
+            elif a["id"] == watch:
+                seen.add(a["id"])
+            if a["id"] in seen:
+                a["status"] = "idle"
+    view = None
+    cur = next((a for a in out if a["id"] == watch), None)
+    if cur:
+        raw = herdr("agent", "read", cur["id"], "--source", "visible", "--lines", "40", "--ansi")
+        view = {"id": cur["id"], "title": cur["title"], "status": cur["status"],
+                "runs": tail_runs(raw), "q": "", "opts": []}
+        if cur["status"] == "blocked":  # numbered lists in normal output are not prompts
+            view["opts"], view["q"] = parse_options(raw), parse_question(raw)
+    return out, view
+
+
+def selftest():
+    raw = "\x1b[1mDo you want to proceed?\x1b[0m\n│ ❯ 1. Yes\n│   2. Yes, and don't ask again\n│   3. No, tell Claude what to do (esc)\n"
+    assert parse_options(raw) == [["1", "Yes"], ["2", "Yes, and don't ask again"],
+                                  ["3", "No, tell Claude what to do (esc)"]], parse_options(raw)
+    assert parse_options("1. [✔] a\n   why\n   Submit\n  ─────\n2. [ ] b") == [["1", "[x] a\nwhy"], ["2", "[ ] b"]]
+    assert parse_options("1. a\n2. b\n1. c\n2. d") == [["1", "c"], ["2", "d"]]
+    assert parse_options("│ ❯ 1. Yes\n│     Run it now\n│   2. No\n│     Skip\n│\n│ Enter to select") == [["1", "Yes\nRun it now"], ["2", "No\nSkip"]]
+    assert parse_options("no options here") == []
+    seen = set()
+    ag = [{"pane_id": "p1", "agent_status": "done"}]
+    assert snapshot(ag, watch=None, seen=seen)[0][0]["status"] == "done"
+    global herdr
+    real, herdr = herdr, lambda *a: ""
+    assert snapshot(ag, watch="p1", seen=seen)[0][0]["status"] == "idle"
+    herdr = real
+    assert snapshot(ag, watch=None, seen=seen)[0][0]["status"] == "idle"
+    ag[0]["agent_status"] = "working"
+    assert snapshot(ag, seen=seen)[0][0]["status"] == "working" and not seen
+    assert parse_question("Do you want to proceed?\n│ ❯ 1. Yes\n│   2. No") == "Do you want to proceed?"
+    assert sanitize("\x1b[31m❯ hi─\x1b[0m") == "  hi "
+    assert tail_text("a\n\n\nb\nc", 2) == "b\nc"
+    assert tail_text("work\n✳ Whisking\n" + "─" * 20 + " x ─\n❯\n" + "─" * 20 + "\n  status\n  more") == "work\n✳ Whisking"
+    assert valid_command({"id": "w1:p1", "key": "1"}, {"w1:p1"})
+    assert valid_command({"id": "w1:p1", "key": "esc"}, {"w1:p1"})
+    assert not valid_command({"id": "w1:p1", "key": "rm"}, {"w1:p1"})
+    assert not valid_command({"id": "w9:p9", "key": "1"}, {"w1:p1"})
+    assert not valid_command("1", {"w1:p1"})
+    assert valid_watch({"watch": None}, set()) and valid_watch({"watch": "w1:p1"}, {"w1:p1"})
+    assert not valid_watch({"watch": "w9:p9"}, {"w1:p1"}) and not valid_watch({"id": "w1:p1"}, {"w1:p1"})
+    print("ok")
+
+
+def main():
+    sel = selectors.DefaultSelector()
+    os.set_blocking(sys.stdin.fileno(), False)
+    sel.register(sys.stdin, selectors.EVENT_READ)
+    buf, ids, usage_box, watch, seen = "", set(), [None], None, set()
+
+    def refresh_usage():  # slow (node + network): off the heartbeat loop
+        while True:
+            usage_box[0] = usage()
+            time.sleep(USAGE_EVERY_S)
+
+    threading.Thread(target=refresh_usage, daemon=True).start()
+    while True:
+        usage_val = usage_box[0]
+        try:
+            agents = list_agents()
+            ids = {a["pane_id"] for a in agents}
+            out, view = snapshot(agents, tab_labels(), watch, seen)
+            line = {"agents": out, "view": view, "usage": usage_val}
+        except Exception as e:  # herdr down: keep heartbeat so device shows the reason
+            line = {"agents": [], "view": None, "usage": usage_val, "error": sanitize(str(e))[:80]}
+        sys.stdout.write(json.dumps(line, separators=(",", ":")) + "\n")
+        sys.stdout.flush()
+        # wait up to one tick for device input; stdin EOF = device gone, exit
+        for _ in sel.select(TICK_S):
+            try:
+                chunk = os.read(sys.stdin.fileno(), 4096)
+            except BlockingIOError:
+                continue
+            if not chunk:
+                return
+            buf += chunk.decode("utf-8", "replace")
+            *lines, buf = buf.split("\n")
+            for l in lines:
+                try:
+                    cmd = json.loads(l)
+                except ValueError:
+                    continue
+                if valid_watch(cmd, ids):
+                    watch = cmd["watch"]
+                elif valid_command(cmd, ids):
+                    try:
+                        herdr("agent", "send-keys", cmd["id"], cmd["key"])
+                    except Exception:
+                        pass
+
+
+if __name__ == "__main__":
+    selftest() if "--selftest" in sys.argv else main()
