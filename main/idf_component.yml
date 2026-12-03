@@ -7,3 +7,4 @@ dependencies:
   david-cermak/libssh: "^0.12"
   espressif/quirc: "*"
   espressif/esp32-camera: "^2"
+  espressif/esp_codec_dev: "^1.3"

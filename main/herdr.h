@@ -2,6 +2,8 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#include "driver/i2c_master.h"
+
 // UI (herdr_ui.c)
 void herdr_ui_start(void);                  // call with LVGL lock held
 void herdr_ui_on_line(const char *json);    // one bridge line; any task
@@ -11,7 +13,9 @@ void herdr_ui_scan_status(const char *text);  // aiming hint under the camera pr
 void herdr_ui_set_info(const char *text);   // footer line (IP, OTA token)
 void herdr_ui_preview(const uint8_t *gray, int w, int h);  // 160x120 grayscale frame
 
-void herdr_backlight(bool on);              // main.c
+void herdr_backlight(bool on);
+void beep_init(i2c_master_bus_handle_t bus);  // beep.c
+void beep_done(void);                       // beep.c: short chime, any task              // main.c
 
 // Flash writes (NVS, OTA state) must not run on the PSRAM-stack SSH task: run fn on a short-lived
 // internal-stack task and wait for it. (net.c)

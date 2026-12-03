@@ -64,7 +64,9 @@ static lv_style_t *color_style(uint32_t rgb)
 }
 
 static lv_obj_t *scr, *alert_bar, *conn_dot, *conn_lbl, *wait_pill, *wait_lbl;
-static lv_obj_t *bar5, *bar7, *lbl5, *lbl7;
+// One usage meter: dim name, coloured percent (by level), dim reset time, bar below.
+typedef struct { lv_obj_t *name, *pct, *rst, *bar; } meter_t;
+static meter_t m5, m7;
 static lv_obj_t *body, *actbar;
 static lv_obj_t *hint_lbl, *info_lbl, *scan_lbl;
 static lv_obj_t *cam;  // pairing preview canvas, NULL when not pairing
@@ -259,7 +261,7 @@ static void show_agents(cJSON *agents)
             strlcpy(row_ids[idx], rid, sizeof(row_ids[idx]));
 
             lv_obj_t *row = card(body, blocked ? COL_RED_BG : COL_CARD, blocked ? COL_RED : COL_LINE);
-            lv_obj_set_height(row, 58);
+            lv_obj_set_height(row, 62);
             lv_obj_add_event_cb(row, on_row, LV_EVENT_CLICKED, (void *)(intptr_t)idx);
             idx++;
 
@@ -273,7 +275,25 @@ static void show_agents(cJSON *agents)
             lv_obj_t *t = sized_label(row, title, COL_TEXT, F_LG);
             lv_label_set_long_mode(t, LV_LABEL_LONG_DOT);
             lv_obj_set_width(t, SCR_W - 160);
-            lv_obj_align(t, LV_ALIGN_LEFT_MID, 22, 0);
+            cJSON *ctx = cJSON_GetObjectItem(a, "ctx"), *cp = cJSON_GetObjectItem(a, "ctx_pct");
+            bool two_lines = cJSON_IsNumber(ctx);
+            lv_obj_align(t, LV_ALIGN_LEFT_MID, 22, two_lines ? -10 : 0);
+            if (two_lines) {  // second line: context tokens and fill
+                lv_obj_t *line = plain(row);
+                lv_obj_set_size(line, SCR_W - 160, 16);
+                lv_obj_align(line, LV_ALIGN_LEFT_MID, 22, 12);
+                lv_obj_set_flex_flow(line, LV_FLEX_FLOW_ROW);
+                lv_obj_set_style_pad_column(line, 8, 0);
+                lv_obj_remove_flag(line, LV_OBJ_FLAG_CLICKABLE);
+                if (cJSON_IsNumber(ctx)) {
+                    char tk[24];
+                    snprintf(tk, sizeof(tk), "%dk", (int)(ctx->valuedouble / 1000));
+                    sized_label(line, tk, COL_DIM, F_SM);
+                    char pc[8];
+                    snprintf(pc, sizeof(pc), "%d%%", cJSON_IsNumber(cp) ? cp->valueint : 0);
+                    sized_label(line, pc, level_color(cJSON_IsNumber(cp) ? cp->valueint : 0), F_SM);
+                }
+            }
 
             char sub[24];
             int m = blocked ? waited_min(rid) : 0;
@@ -492,17 +512,22 @@ static void backlight_timer(lv_timer_t *t)
     last = on;
 }
 
-static void set_meter(lv_obj_t *lbl, lv_obj_t *bar, const char *name, int pct, const char *extra)
+static void set_meter(meter_t *m, int pct, const char *reset)
 {
     if (pct < 0) {
-        lv_label_set_text_fmt(lbl, "%s  --", name);
-        lv_bar_set_value(bar, 0, LV_ANIM_OFF);
+        lv_label_set_text(m->pct, "--");
+        lv_obj_set_style_text_color(m->pct, lv_color_hex(COL_DIM), 0);
+        lv_label_set_text(m->rst, "");
+        lv_bar_set_value(m->bar, 0, LV_ANIM_OFF);
         return;
     }
-    if (extra && *extra) lv_label_set_text_fmt(lbl, "%s %d%%  " LV_SYMBOL_REFRESH "  %s", name, pct, extra);
-    else lv_label_set_text_fmt(lbl, "%s  %d%%", name, pct);
-    lv_bar_set_value(bar, pct, LV_ANIM_OFF);
-    lv_obj_set_style_bg_color(bar, lv_color_hex(level_color(pct)), LV_PART_INDICATOR);
+    uint32_t c = level_color(pct);
+    lv_label_set_text_fmt(m->pct, "%d%%", pct);
+    lv_obj_set_style_text_color(m->pct, lv_color_hex(c), 0);
+    if (reset && *reset) lv_label_set_text_fmt(m->rst, LV_SYMBOL_REFRESH "  %s", reset);
+    else lv_label_set_text(m->rst, "");
+    lv_bar_set_value(m->bar, pct, LV_ANIM_OFF);
+    lv_obj_set_style_bg_color(m->bar, lv_color_hex(c), LV_PART_INDICATOR);
 }
 
 void herdr_ui_on_line(const char *json)
@@ -530,6 +555,25 @@ void herdr_ui_on_line(const char *json)
         }
     }
     set_waiting(waiting);
+    // A chime when an agent goes from working to done. First sight of an agent never chimes.
+    static struct { char id[16]; bool working; } seen_st[MAX_ROWS];
+    cJSON_ArrayForEach(ag, agents) {
+        const char *st = cJSON_GetStringValue(cJSON_GetObjectItem(ag, "status"));
+        const char *id = cJSON_GetStringValue(cJSON_GetObjectItem(ag, "id"));
+        if (!st || !id) continue;
+        int slot = -1, free_slot = -1;
+        for (int i = 0; i < MAX_ROWS; i++) {
+            if (!strcmp(seen_st[i].id, id)) slot = i;
+            else if (!seen_st[i].id[0] && free_slot < 0) free_slot = i;
+        }
+        if (slot < 0 && free_slot >= 0) {
+            slot = free_slot;
+            strlcpy(seen_st[slot].id, id, sizeof(seen_st[slot].id));
+        }
+        if (slot < 0) continue;
+        if (seen_st[slot].working && !strcmp(st, "done")) beep_done();
+        seen_st[slot].working = !strcmp(st, "working");
+    }
     static int prev_waiting;
     if (waiting > prev_waiting) wake_until_ms = lv_tick_get() + WAKE_MS;
     prev_waiting = waiting;
@@ -539,11 +583,11 @@ void herdr_ui_on_line(const char *json)
 
     if (cJSON_IsObject(usage)) {
         cJSON *h5 = cJSON_GetObjectItem(usage, "h5"), *d7 = cJSON_GetObjectItem(usage, "d7");
-        set_meter(lbl5, bar5, "5h", h5 ? h5->valueint : -1, cJSON_GetStringValue(cJSON_GetObjectItem(usage, "h5_reset")));
-        set_meter(lbl7, bar7, "7d", d7 ? d7->valueint : -1, cJSON_GetStringValue(cJSON_GetObjectItem(usage, "d7_reset")));
+        set_meter(&m5, h5 ? h5->valueint : -1, cJSON_GetStringValue(cJSON_GetObjectItem(usage, "h5_reset")));
+        set_meter(&m7, d7 ? d7->valueint : -1, cJSON_GetStringValue(cJSON_GetObjectItem(usage, "d7_reset")));
     } else {
-        set_meter(lbl5, bar5, "5h", -1, NULL);
-        set_meter(lbl7, bar7, "7d", -1, NULL);
+        set_meter(&m5, -1, NULL);
+        set_meter(&m7, -1, NULL);
     }
 
     if (watch_id[0]) {  // keep the bridge in step with the open screen
@@ -684,6 +728,21 @@ static lv_obj_t *meter_bar(lv_obj_t *parent, int x)
     return b;
 }
 
+static void make_meter(meter_t *m, const char *name, int x)
+{
+    lv_obj_t *row = plain(scr);
+    lv_obj_set_size(row, 130, 24);
+    lv_obj_align(row, LV_ALIGN_TOP_LEFT, x, 3);
+    lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_END);
+    lv_obj_set_style_pad_column(row, 5, 0);
+    lv_obj_remove_flag(row, LV_OBJ_FLAG_CLICKABLE);
+    m->name = sized_label(row, name, COL_DIM, F_SM);
+    m->pct = sized_label(row, "--", COL_DIM, F_LG);
+    m->rst = sized_label(row, "", COL_DIM, F_SM);
+    m->bar = meter_bar(scr, x);
+}
+
 void herdr_ui_start(void)
 {
     scr = lv_screen_active();
@@ -722,12 +781,8 @@ void herdr_ui_start(void)
     lv_obj_align(wait_pill, LV_ALIGN_BOTTOM_RIGHT, -6, -1);  // footer: the header row is full
     lv_obj_add_flag(wait_pill, LV_OBJ_FLAG_HIDDEN);
 
-    lbl5 = sized_label(scr, "5h  --", COL_TEXT, F_SM);
-    lv_obj_align(lbl5, LV_ALIGN_TOP_LEFT, 150, 6);
-    bar5 = meter_bar(scr, 150);
-    lbl7 = sized_label(scr, "7d  --", COL_TEXT, F_SM);
-    lv_obj_align(lbl7, LV_ALIGN_TOP_LEFT, 290, 6);
-    bar7 = meter_bar(scr, 290);
+    make_meter(&m5, "5h", 150);
+    make_meter(&m7, "7d", 290);
 
     alert_bar = lv_obj_create(scr);  // pulses red while anything is waiting
     lv_obj_set_size(alert_bar, SCR_W, 4);

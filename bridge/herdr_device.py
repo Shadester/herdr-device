@@ -190,6 +190,45 @@ def list_agents():
     return json.loads(herdr("agent", "list"))["result"]["agents"]
 
 
+CONTEXT_WINDOW = 1_000_000  # ponytail: assumed for current Claude models; the session log does not record the window size
+_ctx_cache = {}  # session id -> (mtime, size, tokens)
+
+
+def context_tokens(agent):
+    """Tokens in a Claude agent's context right now: the last assistant message's input side
+    (the number Claude Code shows next to its percentage). None if not Claude / no log yet."""
+    sess = (agent.get("agent_session") or {}).get("value")
+    if agent.get("agent") != "claude" or not sess or not re.fullmatch(r"[0-9a-f-]{36}", sess):
+        return None
+    path = next(iter(glob.glob(f"{HOME}/.claude/projects/*/{sess}.jsonl")), None)
+    if not path:
+        return None
+    try:
+        st = os.stat(path)
+        hit = _ctx_cache.get(sess)
+        if hit and hit[:2] == (st.st_mtime, st.st_size):
+            return hit[2]
+        with open(path, "rb") as f:  # the newest usage is near the end: read the tail only
+            f.seek(max(0, st.st_size - 400_000))
+            lines = f.read().decode("utf-8", "replace").splitlines()
+        tokens = None
+        for l in reversed(lines):
+            if '"usage"' not in l:
+                continue
+            try:
+                m = json.loads(l).get("message") or {}
+            except ValueError:
+                continue
+            u = m.get("usage")
+            if m.get("role") == "assistant" and u:
+                tokens = u.get("input_tokens", 0) + u.get("cache_creation_input_tokens", 0) + u.get("cache_read_input_tokens", 0)
+                break
+        _ctx_cache[sess] = (st.st_mtime, st.st_size, tokens)
+        return tokens
+    except OSError:
+        return None
+
+
 def usage():
     """5h / 7d plan utilisation via the Heeler plugin's cache. None if unavailable."""
     qs = glob.glob(HEELER_GLOB)
@@ -248,6 +287,10 @@ def snapshot(agents, tabs=None, watch=None, seen=None):
     out = [{"id": a["pane_id"],
             "title": sanitize(tabs.get(a.get("tab_id")) or a.get("terminal_title_stripped") or a.get("agent", "?"))[:40],
             "status": a["agent_status"]} for a in agents]
+    for row, a in zip(out, agents):
+        t = context_tokens(a)
+        if t:
+            row["ctx"], row["ctx_pct"] = t, min(100, round(t * 100 / CONTEXT_WINDOW))
     if seen is not None:  # "done" = finished, not yet looked at; opening the agent here counts as looking
         for a in out:
             if a["status"] != "done":
