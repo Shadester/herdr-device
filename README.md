@@ -2,7 +2,7 @@
 
 A desk status panel for [herdr](https://herdr.dev) agents, built on the [Waveshare ESP32-S3-Touch-LCD-3.5-C](https://docs.waveshare.com/ESP32-S3-Touch-LCD-3.5) (ESP-IDF 5.5, LVGL 9).
 
-<img src="docs/screenshot.png" alt="Agent list on the device" width="480">
+<img src="docs/screenshot.png" alt="Agent list, dark theme" width="400"> <img src="docs/screenshot-light.png" alt="Agent list, light theme" width="400">
 
 - Lists your herdr agents with their tab names and state (working, blocked, done, idle).
 - Shows Claude plan usage (5 h and 7 d) with the reset time of each window.
@@ -68,7 +68,7 @@ Debug endpoints on the same port (token required): `GET /screen?t=<token>` retur
 - `main/herdr_ui.c`: LVGL UI
 - `main/ota.c`: OTA, `/pair`, `/screen` and `/frame` endpoints
 - `tools/`: `wifi_qr.sh`, `pair.sh`, `ota.sh`
-- `docs/screenshot.png`: made with `/screen?t=<token>&demo=1` (canned data, masked IP and token), converted to PNG
+- `docs/screenshot.png`, `docs/screenshot-light.png`: made with `/screen?t=<token>&demo=1` (canned data, masked IP and token), converted to PNG
 - `CLAUDE.md`: hardware notes, pins and gotchas
 
 ## License
