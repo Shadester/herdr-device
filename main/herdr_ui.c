@@ -726,3 +726,24 @@ void herdr_ui_start(void)
     lv_obj_set_style_pad_column(actbar, 8, 0);
     lv_obj_add_flag(actbar, LV_OBJ_FLAG_HIDDEN);
 }
+
+// Debug: snapshot of the active screen as RGB565 in PSRAM (LVGL's own 64 KB pool is too small).
+// Caller frees with heap_caps_free.
+uint16_t *herdr_ui_screenshot(int *w, int *h)
+{
+    *w = lv_display_get_horizontal_resolution(NULL);
+    *h = lv_display_get_vertical_resolution(NULL);
+    uint32_t stride = lv_draw_buf_width_to_stride(*w, LV_COLOR_FORMAT_RGB565);
+    uint32_t size = stride * *h;
+    void *mem = heap_caps_malloc(size, MALLOC_CAP_SPIRAM);
+    if (!mem) return NULL;
+    lv_draw_buf_t db;
+    lv_draw_buf_init(&db, *w, *h, LV_COLOR_FORMAT_RGB565, stride, mem, size);
+    bool ok = false;
+    if (lvgl_port_lock(2000)) {
+        ok = lv_snapshot_take_to_draw_buf(lv_screen_active(), LV_COLOR_FORMAT_RGB565, &db) == LV_RESULT_OK;
+        lvgl_port_unlock();
+    }
+    if (!ok) { heap_caps_free(mem); return NULL; }
+    return mem;
+}

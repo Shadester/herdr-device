@@ -13,6 +13,7 @@
 #include "freertos/task.h"
 #include "nvs.h"
 
+#include "esp_heap_caps.h"
 #include "herdr.h"
 #include "scan.h"
 
@@ -98,6 +99,39 @@ static esp_err_t frame_get(httpd_req_t *r)
     return httpd_resp_send_chunk(r, NULL, 0);
 }
 
+// GET /screen?t=<token>: the LCD as PPM.
+static esp_err_t screen_get(httpd_req_t *r)
+{
+    char q[48] = "", t[24] = "";
+    httpd_req_get_url_query_str(r, q, sizeof(q));
+    if (httpd_query_key_value(q, "t", t, sizeof(t)) != ESP_OK || strcmp(t, token)) {
+        httpd_resp_send_err(r, HTTPD_401_UNAUTHORIZED, "bad token");
+        return ESP_FAIL;
+    }
+    int w, h;
+    uint16_t *b = herdr_ui_screenshot(&w, &h);
+    if (!b) {
+        httpd_resp_send_err(r, HTTPD_500_INTERNAL_SERVER_ERROR, "snapshot failed");
+        return ESP_FAIL;
+    }
+    char hdr[24];
+    httpd_resp_set_type(r, "image/x-portable-pixmap");
+    httpd_resp_send_chunk(r, hdr, snprintf(hdr, sizeof(hdr), "P6 %d %d 255\n", w, h));
+    uint8_t row[480 * 3];
+    for (int y = 0; y < h; y++) {
+        const uint16_t *src = b + y * w;
+        for (int x = 0; x < w; x++) {
+            uint16_t c = src[x];
+            row[x * 3] = ((c >> 8) & 0xF8) | (c >> 13);
+            row[x * 3 + 1] = ((c >> 3) & 0xFC) | ((c >> 9) & 3);
+            row[x * 3 + 2] = ((c << 3) & 0xF8) | ((c >> 2) & 7);
+        }
+        httpd_resp_send_chunk(r, (const char *)row, w * 3);
+    }
+    heap_caps_free(b);
+    return httpd_resp_send_chunk(r, NULL, 0);
+}
+
 void herdr_ota_start(const char *ip)
 {
     load_token();
@@ -114,4 +148,6 @@ void herdr_ota_start(const char *ip)
     httpd_register_uri_handler(server, &uri);
     httpd_uri_t fr = {.uri = "/frame", .method = HTTP_GET, .handler = frame_get};
     httpd_register_uri_handler(server, &fr);
+    httpd_uri_t sc = {.uri = "/screen", .method = HTTP_GET, .handler = screen_get};
+    httpd_register_uri_handler(server, &sc);
 }
