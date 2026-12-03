@@ -390,8 +390,11 @@ void herdr_net_unpair(void)
 }
 
 // An image that survived 20 s counts as good (crash loops revert), whether or not the Mac is paired.
+// Keep a new image only once it has a Wi-Fi link and has run 20 s. An image that boots but cannot get
+// online stays "pending", so the next reset rolls back to the previous one (USB serial is not always reachable).
 static void valid_timer_task(void *arg)
 {
+    xEventGroupWaitBits(wifi_ev, WIFI_UP, pdFALSE, pdTRUE, portMAX_DELAY);
     vTaskDelay(pdMS_TO_TICKS(20000));
     herdr_flash_run(mark_valid_cb, NULL);
     vTaskDelete(NULL);
@@ -399,9 +402,9 @@ static void valid_timer_task(void *arg)
 
 void herdr_net_start(void)
 {
-    xTaskCreate(valid_timer_task, "valid", 3072, NULL, 3, NULL);
     taps = xQueueCreate(4, sizeof(tap_t));
-    wifi_start();
+    wifi_start();  // creates wifi_ev, which the validation task waits on
+    xTaskCreate(valid_timer_task, "valid", 3072, NULL, 3, NULL);
     // Big stack (ECDH handshake) in PSRAM: internal RAM is needed for the camera DMA buffer.
     xTaskCreateWithCaps(ssh_task, "ssh", 24 * 1024, NULL, 5, NULL, MALLOC_CAP_SPIRAM);
 }
