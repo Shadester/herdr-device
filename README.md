@@ -2,10 +2,11 @@
 
 A desk status panel for [herdr](https://herdr.dev) agents, built on the Waveshare ESP32-S3-Touch-LCD-3.5-C (ESP-IDF 5.5, LVGL 9).
 
-<img src="docs/screenshot.png" alt="Agent list on the device" width="320">
+<img src="docs/screenshot.png" alt="Agent list on the device" width="480">
 
 - Lists your herdr agents with their tab names and state (working, blocked, done, idle).
-- Shows Claude plan usage (5 h and 7 d).
+- Shows Claude plan usage (5 h and 7 d) with the reset time of each window.
+- Landscape layout (480x320). To turn it 180 degrees, flip the mirror flags in `main/main.c` (display and touch).
 - Tap an agent to see its screen (coloured, monospace). Tap options to answer a blocked prompt, including multi-select prompts with Next/Submit.
 - A waiting queue and an alert bar show how long agents have been blocked.
 - Opening a finished ("done") agent on the device marks it idle.
@@ -37,7 +38,9 @@ Flashing replaces the factory firmware. Back it up first if you want to keep it 
 ## First boot
 
 1. Run `tools/wifi_qr.sh` on the Mac and show the QR to the camera.
-2. Run `herdr plugin action invoke heeler.pair` and show that QR to the camera. It expires after 2 minutes. The Heeler code is dense: keep it inside the dashed box on screen and move back slowly, because the camera has fixed focus.
+2. Run `herdr plugin action invoke heeler.pair`. The code expires after 2 minutes. Then either:
+   - **Paste it (reliable):** press `c` in the popup to copy the pairing code, then run `tools/pair.sh <ip> <token>` (the footer shows both). The device takes it as if it had scanned it.
+   - **Scan it:** the Heeler code is dense and the camera has fixed focus, so this is hard. Make the code big (Cmd+Plus in the popup), keep it inside the dashed box on screen and move back slowly.
 3. Long-press the status text (top left) to forget Wi-Fi and the Mac and start over.
 
 The device key is added to `~/.ssh/authorized_keys` with the comment `herdr-device`. Delete that line to revoke it.
@@ -52,6 +55,8 @@ tools/ota.sh <ip> <token>
 
 There are two app slots with rollback. A new image must run for 20 seconds to be kept.
 
+Debug endpoints on the same port (token required): `GET /screen?t=<token>` returns the LCD as a PPM, `GET /frame?t=<token>` the last camera frame.
+
 ## Layout
 
 - `bridge/herdr_device.py`: the Mac-side bridge (`--selftest` to check it)
@@ -59,8 +64,9 @@ There are two app slots with rollback. A new image must run for 20 seconds to be
 - `main/pair.c`: Heeler pairing code decode and enrollment
 - `main/scan.c`: camera and QR decode
 - `main/herdr_ui.c`: LVGL UI
-- `main/ota.c`: OTA endpoint
-- `docs/screenshot.png`: grab a new one with `curl "http://<ip>:8080/screen?t=<token>" -o s.ppm` and convert it to PNG
+- `main/ota.c`: OTA, `/pair`, `/screen` and `/frame` endpoints
+- `tools/`: `wifi_qr.sh`, `pair.sh`, `ota.sh`
+- `docs/screenshot.png`: grab a new one with the `/screen` endpoint and convert it to PNG
 - `CLAUDE.md`: hardware notes, pins and gotchas
 
 ## License
