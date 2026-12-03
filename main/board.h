@@ -6,8 +6,8 @@
 #define LCD_MISO 2
 #define LCD_DC 3
 #define LCD_BL 6
-#define LCD_H_RES 320
-#define LCD_V_RES 480
+#define LCD_H_RES 480  // landscape (logical); the panel is 320x480 native
+#define LCD_V_RES 320
 
 #define I2C_SDA 8
 #define I2C_SCL 7

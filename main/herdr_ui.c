@@ -14,6 +14,7 @@
 #include "freertos/task.h"
 #include "lvgl.h"
 
+#include "board.h"
 #include "herdr.h"
 
 // Palette (GitHub-dark inspired) and fonts
@@ -32,9 +33,11 @@
 #define F_LG (&lv_font_montserrat_16)
 
 #define MAX_ROWS 8
-#define HDR_H 72
+#define SCR_W LCD_H_RES
+#define SCR_H LCD_V_RES
+#define HDR_H 44
 #define FOOT_H 22
-#define ACT_H 60
+#define ACT_H 52
 
 extern const uint8_t mono_ttf_start[] asm("_binary_JetBrainsMono_Regular_ttf_start");
 extern const uint8_t mono_ttf_end[] asm("_binary_JetBrainsMono_Regular_ttf_end");
@@ -269,7 +272,7 @@ static void show_agents(cJSON *agents)
 
             lv_obj_t *t = sized_label(row, title, COL_TEXT, F_LG);
             lv_label_set_long_mode(t, LV_LABEL_LONG_DOT);
-            lv_obj_set_width(t, 160);
+            lv_obj_set_width(t, SCR_W - 160);
             lv_obj_align(t, LV_ALIGN_LEFT_MID, 22, 0);
 
             char sub[24];
@@ -321,7 +324,7 @@ static void option_card(const char *key, const char *text, bool multi)
     lv_obj_center(bl);
 
     lv_obj_t *col = plain(c);
-    lv_obj_set_width(col, 230);
+    lv_obj_set_width(col, SCR_W - 90);
     lv_obj_set_height(col, LV_SIZE_CONTENT);
     lv_obj_set_flex_flow(col, LV_FLEX_FLOW_COLUMN);
     lv_obj_remove_flag(col, LV_OBJ_FLAG_CLICKABLE);
@@ -343,7 +346,7 @@ static void show_view(cJSON *v)
     cJSON *opts = cJSON_GetObjectItem(v, "opts");
 
     lv_obj_t *back = lv_button_create(body);
-    lv_obj_set_size(back, LV_PCT(100), 40);
+    lv_obj_set_size(back, LV_PCT(100), 36);
     lv_obj_set_style_bg_color(back, lv_color_hex(COL_CARD), 0);
     lv_obj_set_style_radius(back, 10, 0);
     lv_obj_set_style_shadow_width(back, 0, 0);
@@ -351,7 +354,7 @@ static void show_view(cJSON *v)
     lv_obj_t *bt = sized_label(back, "", COL_TEXT, F_MD);
     lv_label_set_text_fmt(bt, LV_SYMBOL_LEFT "  %s", title ? title : "");
     lv_label_set_long_mode(bt, LV_LABEL_LONG_DOT);
-    lv_obj_set_width(bt, 190);
+    lv_obj_set_width(bt, SCR_W - 150);
     lv_obj_align(bt, LV_ALIGN_LEFT_MID, 0, 0);
     lv_obj_t *sl = sized_label(back, st ? st : "", st ? status_color(st) : COL_DIM, F_MD);
     lv_obj_align(sl, LV_ALIGN_RIGHT_MID, 0, 0);
@@ -378,7 +381,7 @@ static void show_view(cJSON *v)
         }
     } else {  // no options: the screen tail like a terminal, in colour and monospace
         lv_obj_t *box = card(body, 0x010409, COL_LINE);
-        lv_obj_set_height(box, 250);
+        lv_obj_set_height(box, SCR_H - HDR_H - FOOT_H - ACT_H - 16 - 8 - 36);
         lv_obj_add_flag(box, LV_OBJ_FLAG_SCROLLABLE);
         lv_obj_set_style_pad_all(box, 8, 0);
         cJSON *runs = cJSON_GetObjectItem(v, "runs");
@@ -414,7 +417,7 @@ static void show_view(cJSON *v)
 
 static void set_view_mode(bool on)
 {
-    lv_obj_set_height(body, 480 - HDR_H - FOOT_H - (on ? ACT_H : 0));
+    lv_obj_set_height(body, SCR_H - HDR_H - FOOT_H - (on ? ACT_H : 0));
     if (on) lv_obj_remove_flag(actbar, LV_OBJ_FLAG_HIDDEN);
     else lv_obj_add_flag(actbar, LV_OBJ_FLAG_HIDDEN);
 }
@@ -478,7 +481,7 @@ static void set_meter(lv_obj_t *lbl, lv_obj_t *bar, const char *name, int pct, c
         lv_bar_set_value(bar, 0, LV_ANIM_OFF);
         return;
     }
-    if (extra && *extra) lv_label_set_text_fmt(lbl, "%s  %d%%   resets %s", name, pct, extra);
+    if (extra && *extra) lv_label_set_text_fmt(lbl, "%s %d%%  " LV_SYMBOL_REFRESH "  %s", name, pct, extra);
     else lv_label_set_text_fmt(lbl, "%s  %d%%", name, pct);
     lv_bar_set_value(bar, pct, LV_ANIM_OFF);
     lv_obj_set_style_bg_color(bar, lv_color_hex(level_color(pct)), LV_PART_INDICATOR);
@@ -513,7 +516,7 @@ void herdr_ui_on_line(const char *json)
     if (cJSON_IsObject(usage)) {
         cJSON *h5 = cJSON_GetObjectItem(usage, "h5"), *d7 = cJSON_GetObjectItem(usage, "d7");
         set_meter(lbl5, bar5, "5h", h5 ? h5->valueint : -1, cJSON_GetStringValue(cJSON_GetObjectItem(usage, "h5_reset")));
-        set_meter(lbl7, bar7, "7d", d7 ? d7->valueint : -1, NULL);
+        set_meter(lbl7, bar7, "7d", d7 ? d7->valueint : -1, cJSON_GetStringValue(cJSON_GetObjectItem(usage, "d7_reset")));
     } else {
         set_meter(lbl5, bar5, "5h", -1, NULL);
         set_meter(lbl7, bar7, "7d", -1, NULL);
@@ -582,17 +585,22 @@ void herdr_ui_pairing(const char *hint)
         watch_id[0] = 0;
         set_view_mode(false);
         lv_obj_clean(body);
-        hint_lbl = label(body, hint, COL_DIM);
-        lv_label_set_long_mode(hint_lbl, LV_LABEL_LONG_WRAP);
-        lv_obj_set_width(hint_lbl, LV_PCT(100));
-        if (!cam_buf) cam_buf = heap_caps_malloc(160 * 120 * 2, MALLOC_CAP_SPIRAM);
+        lv_obj_set_flex_flow(body, LV_FLEX_FLOW_ROW);
         lv_obj_t *box = plain(body);
-        lv_obj_set_size(box, 300, 225);
+        lv_obj_set_size(box, 240, 180);
+        if (!cam_buf) cam_buf = heap_caps_malloc(160 * 120 * 2, MALLOC_CAP_SPIRAM);
         cam = lv_canvas_create(box);
         lv_canvas_set_buffer(cam, cam_buf, 160, 120, LV_COLOR_FORMAT_RGB565);
         lv_image_set_pivot(cam, 0, 0);
-        lv_image_set_scale(cam, 480);  // 160 px * 480/256 = 300 px
-        scan_lbl = label(body, "", COL_AMBER);
+        lv_image_set_scale(cam, 384);  // 160 px * 384/256 = 240 px
+        lv_obj_t *col = plain(body);
+        lv_obj_set_size(col, SCR_W - 240 - 16 - 8, LV_SIZE_CONTENT);
+        lv_obj_set_flex_flow(col, LV_FLEX_FLOW_COLUMN);
+        lv_obj_set_style_pad_row(col, 8, 0);
+        hint_lbl = label(col, hint, COL_DIM);
+        lv_label_set_long_mode(hint_lbl, LV_LABEL_LONG_WRAP);
+        lv_obj_set_width(hint_lbl, LV_PCT(100));
+        scan_lbl = label(col, "", COL_AMBER);
         lv_label_set_long_mode(scan_lbl, LV_LABEL_LONG_WRAP);
         lv_obj_set_width(scan_lbl, LV_PCT(100));
     } else if (hint && cam) {
@@ -602,6 +610,7 @@ void herdr_ui_pairing(const char *hint)
         scan_lbl = NULL;
         sig_ok = false;
         lv_obj_clean(body);
+        lv_obj_set_flex_flow(body, LV_FLEX_FLOW_COLUMN);
     }
     lvgl_port_unlock();
 }
@@ -642,8 +651,8 @@ void herdr_ui_preview(const uint8_t *gray, int w, int h)
 static lv_obj_t *meter_bar(lv_obj_t *parent, int x)
 {
     lv_obj_t *b = lv_bar_create(parent);
-    lv_obj_set_size(b, 142, 6);
-    lv_obj_align(b, LV_ALIGN_TOP_LEFT, x, 52);
+    lv_obj_set_size(b, 120, 6);
+    lv_obj_align(b, LV_ALIGN_TOP_LEFT, x, 30);
     lv_obj_set_style_bg_color(b, lv_color_hex(COL_LINE), 0);
     lv_obj_set_style_bg_color(b, lv_color_hex(COL_GREEN), LV_PART_INDICATOR);
     lv_obj_set_style_radius(b, 3, 0);
@@ -667,7 +676,7 @@ void herdr_ui_start(void)
     conn_lbl = sized_label(scr, "starting", COL_DIM, F_MD);
     lv_obj_align(conn_lbl, LV_ALIGN_TOP_LEFT, 28, 12);
     lv_obj_t *hit = lv_obj_create(scr);  // long-press the status text to unpair
-    lv_obj_set_size(hit, 200, 40);
+    lv_obj_set_size(hit, 140, 40);
     lv_obj_set_style_bg_opa(hit, LV_OPA_TRANSP, 0);
     lv_obj_set_style_border_width(hit, 0, 0);
     lv_obj_align(hit, LV_ALIGN_TOP_LEFT, 0, 0);
@@ -684,18 +693,18 @@ void herdr_ui_start(void)
     lv_obj_remove_flag(wait_pill, LV_OBJ_FLAG_SCROLLABLE);
     wait_lbl = sized_label(wait_pill, "", 0xffffff, F_MD);
     lv_obj_center(wait_lbl);
-    lv_obj_align(wait_pill, LV_ALIGN_TOP_RIGHT, -10, 8);
+    lv_obj_align(wait_pill, LV_ALIGN_TOP_RIGHT, -8, 10);
     lv_obj_add_flag(wait_pill, LV_OBJ_FLAG_HIDDEN);
 
     lbl5 = sized_label(scr, "5h  --", COL_TEXT, F_SM);
-    lv_obj_align(lbl5, LV_ALIGN_TOP_LEFT, 12, 36);
-    bar5 = meter_bar(scr, 12);
+    lv_obj_align(lbl5, LV_ALIGN_TOP_LEFT, 150, 6);
+    bar5 = meter_bar(scr, 150);
     lbl7 = sized_label(scr, "7d  --", COL_TEXT, F_SM);
-    lv_obj_align(lbl7, LV_ALIGN_TOP_LEFT, 172, 36);
-    bar7 = meter_bar(scr, 166);
+    lv_obj_align(lbl7, LV_ALIGN_TOP_LEFT, 290, 6);
+    bar7 = meter_bar(scr, 290);
 
     alert_bar = lv_obj_create(scr);  // pulses red while anything is waiting
-    lv_obj_set_size(alert_bar, 320, 4);
+    lv_obj_set_size(alert_bar, SCR_W, 4);
     lv_obj_set_style_bg_color(alert_bar, lv_color_hex(COL_RED), 0);
     lv_obj_set_style_border_width(alert_bar, 0, 0);
     lv_obj_set_style_radius(alert_bar, 0, 0);
@@ -706,7 +715,7 @@ void herdr_ui_start(void)
     lv_obj_align(info_lbl, LV_ALIGN_BOTTOM_MID, 0, -4);
 
     body = lv_obj_create(scr);
-    lv_obj_set_size(body, 320, 480 - HDR_H - FOOT_H);
+    lv_obj_set_size(body, SCR_W, SCR_H - HDR_H - FOOT_H);
     lv_obj_align(body, LV_ALIGN_TOP_LEFT, 0, HDR_H);
     lv_obj_set_style_bg_opa(body, LV_OPA_TRANSP, 0);
     lv_obj_set_style_border_width(body, 0, 0);
@@ -715,7 +724,7 @@ void herdr_ui_start(void)
     lv_obj_set_style_pad_row(body, 8, 0);
 
     actbar = lv_obj_create(scr);  // fixed above the footer while an agent's screen is open
-    lv_obj_set_size(actbar, 320, ACT_H);
+    lv_obj_set_size(actbar, SCR_W, ACT_H);
     lv_obj_align(actbar, LV_ALIGN_BOTTOM_MID, 0, -FOOT_H);
     lv_obj_set_style_bg_color(actbar, lv_color_hex(COL_BG), 0);
     lv_obj_set_style_border_width(actbar, 0, 0);

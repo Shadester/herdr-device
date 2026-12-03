@@ -266,6 +266,16 @@ static const char *aim_hint(char *buf, size_t n)
     return buf;
 }
 
+// Hand the scanner a pairing code that arrived over the LAN (tools/pair.sh): same result as a QR read.
+bool scan_inject(const char *code)
+{
+    size_t n = strlen(code);
+    if (!D.out || D.found || n < 12 || n >= D.cap || memcmp(code, "HERDR-PAIR:", 11)) return false;
+    memcpy(D.out, code, n + 1);
+    D.found = true;
+    return true;
+}
+
 bool scan_code(char *out, size_t cap)
 {
     bool ok = false;
@@ -301,6 +311,10 @@ bool scan_code(char *out, size_t cap)
     sensor_t *sensor = esp_camera_sensor_get();
     if (sensor) {
         sensor->set_hmirror(sensor, 1);
+        // A bright screen in a dark room makes auto-exposure go long, and handheld motion then blurs
+        // the dense code. Bias exposure down (shorter shutter), the white modules still saturate.
+        sensor->set_ae_level(sensor, -2);
+        sensor->set_aec2(sensor, 0);
     }
     // quirc_decode needs ~20 KB of stack: keep it in PSRAM like the SSH task (no flash access here).
     xTaskCreateWithCaps(decoder_task, "qr", 24 * 1024, NULL, 4, &D.task, MALLOC_CAP_SPIRAM);
@@ -349,6 +363,7 @@ bool scan_code(char *out, size_t cap)
     esp_camera_deinit();
     camera_power(false);
 out:
+    D.out = NULL;
     if (D.q) quirc_destroy(D.q);
     if (D.qf) quirc_destroy(D.qf);
     free(D.data);

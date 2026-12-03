@@ -205,9 +205,20 @@ def usage():
         prog = next(p for p in json.loads(r.stdout)["programs"] if p["program"] == "claude")
         w = {x["id"]: x for x in prog["usageLimits"]["windows"]}
         reset = datetime.fromisoformat(w["fiveHour"]["resetsAt"].replace("Z", "+00:00")).astimezone()
-        return {"h5": round(w["fiveHour"]["usedPercent"]), "d7": round(w["sevenDay"]["usedPercent"]),
-                "h5_reset": reset.strftime("%H:%M")}
-    except Exception:
+        out = {"h5": round(w["fiveHour"]["usedPercent"]), "d7": round(w["sevenDay"]["usedPercent"]),
+               "h5_reset": reset.strftime("%H:%M")}
+        r7 = w["sevenDay"].get("resetsAt")
+        if r7:  # weekday + time, e.g. "Thu 14:00"
+            out["d7_reset"] = datetime.fromisoformat(r7.replace("Z", "+00:00")).astimezone().strftime("%a %H:%M")
+        return out
+    except Exception as e:  # leave a trace: this runs headless over ssh, so a silent None is hard to debug
+        try:
+            with open("/tmp/herdr-device-usage.log", "w") as f:
+                f.write(f"{datetime.now()} {type(e).__name__}: {e}\n")
+                f.write(f"rc={locals().get('r') and r.returncode}\nstdout={(locals().get('r') and r.stdout or '')[:500]}\n")
+                f.write(f"stderr={(locals().get('r') and r.stderr or '')[:500]}\nnode={node}\n")
+        except Exception:
+            pass
         return None
 
 

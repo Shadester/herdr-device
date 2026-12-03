@@ -99,6 +99,29 @@ static esp_err_t frame_get(httpd_req_t *r)
     return httpd_resp_send_chunk(r, NULL, 0);
 }
 
+// POST /pair (X-Token): body is the heeler.pair code text; stands in for scanning its dense QR.
+static esp_err_t pair_post(httpd_req_t *r)
+{
+    char hdr[24] = "", code[1024];
+    if (httpd_req_get_hdr_value_str(r, "X-Token", hdr, sizeof(hdr)) != ESP_OK || strcmp(hdr, token)) {
+        httpd_resp_send_err(r, HTTPD_401_UNAUTHORIZED, "bad token");
+        return ESP_FAIL;
+    }
+    int n = r->content_len < (int)sizeof(code) - 1 ? r->content_len : (int)sizeof(code) - 1;
+    for (int got = 0; got < n;) {
+        int k = httpd_req_recv(r, code + got, n - got);
+        if (k <= 0) return ESP_FAIL;
+        got += k;
+    }
+    code[n] = 0;
+    while (n && (code[n - 1] == '\n' || code[n - 1] == '\r' || code[n - 1] == ' ')) code[--n] = 0;
+    if (!scan_inject(code)) {
+        httpd_resp_send_err(r, HTTPD_400_BAD_REQUEST, "not a pairing code, or device not waiting for one");
+        return ESP_FAIL;
+    }
+    return httpd_resp_sendstr(r, "ok\n");
+}
+
 // GET /screen?t=<token>: the LCD as PPM.
 static esp_err_t screen_get(httpd_req_t *r)
 {
@@ -148,6 +171,8 @@ void herdr_ota_start(const char *ip)
     httpd_register_uri_handler(server, &uri);
     httpd_uri_t fr = {.uri = "/frame", .method = HTTP_GET, .handler = frame_get};
     httpd_register_uri_handler(server, &fr);
+    httpd_uri_t pr = {.uri = "/pair", .method = HTTP_POST, .handler = pair_post};
+    httpd_register_uri_handler(server, &pr);
     httpd_uri_t sc = {.uri = "/screen", .method = HTTP_GET, .handler = screen_get};
     httpd_register_uri_handler(server, &sc);
 }

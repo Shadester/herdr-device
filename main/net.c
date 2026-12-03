@@ -331,7 +331,7 @@ static void pair_until_done(pair_cfg_t *cfg)
     char code[3072];
     for (;;) {
         herdr_ui_set_conn("scan pairing QR");
-        herdr_ui_pairing("Run on the Mac:\nherdr plugin action invoke heeler.pair\nand point the camera at the QR code");
+        herdr_ui_pairing("Run on the Mac:\nherdr plugin action invoke heeler.pair\nScan the QR, or press c to copy the\ncode and run tools/pair.sh <ip> <token>");
         if (!scan_code(code, sizeof(code))) {
             vTaskDelay(pdMS_TO_TICKS(3000));
             continue;

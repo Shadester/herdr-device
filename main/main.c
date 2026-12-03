@@ -131,10 +131,11 @@ void app_main(void)
     esp_lcd_panel_io_i2c_config_t touch_io_cfg = ESP_LCD_TOUCH_IO_I2C_FT5x06_CONFIG();
     ESP_ERROR_CHECK(esp_lcd_new_panel_io_i2c(i2c, &touch_io_cfg, &touch_io));
     esp_lcd_touch_config_t touch_cfg = {
-        .x_max = LCD_H_RES,
-        .y_max = LCD_V_RES,
+        .x_max = LCD_V_RES,  // raw touch axes (portrait 320x480): esp_lcd_touch mirrors first, then swaps
+        .y_max = LCD_H_RES,
         .rst_gpio_num = GPIO_NUM_NC,
         .int_gpio_num = GPIO_NUM_NC,
+        .flags = {.swap_xy = 1, .mirror_x = 0, .mirror_y = 1},  // match the display; toggle both mirrors to turn it 180 degrees
     };
     esp_lcd_touch_handle_t touch = NULL;
     ESP_ERROR_CHECK(esp_lcd_touch_new_i2c_ft5x06(touch_io, &touch_cfg, &touch));
@@ -149,7 +150,7 @@ void app_main(void)
         .double_buffer = true,
         .hres = LCD_H_RES,
         .vres = LCD_V_RES,
-        .rotation = {.swap_xy = false, .mirror_x = true, .mirror_y = false},
+        .rotation = {.swap_xy = true, .mirror_x = true, .mirror_y = true},  // landscape; clear both mirrors to turn it 180 degrees
         .color_format = LV_COLOR_FORMAT_RGB565,
         .flags = {.buff_dma = true, .swap_bytes = true},
     };

@@ -11,3 +11,4 @@ void scan_init(i2c_master_bus_handle_t bus);
 bool scan_code(char *out, size_t cap);
 
 const uint8_t *scan_debug_frame(int *w, int *h);  // last captured frame (may be NULL)
+bool scan_inject(const char *code);  // finish a running scan_code with a HERDR-PAIR: code from the network
