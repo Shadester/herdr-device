@@ -1,0 +1,65 @@
+# herdr-device
+
+A desk status panel for [herdr](https://herdr.dev) agents, built on the Waveshare ESP32-S3-Touch-LCD-3.5-C (ESP-IDF 5.5, LVGL 9).
+
+- Lists your herdr agents with their tab names and state (working, blocked, done, idle).
+- Shows Claude plan usage (5 h and 7 d).
+- Tap an agent to see its screen (coloured, monospace). Tap options to answer a blocked prompt, including multi-select prompts with Next/Submit.
+- A waiting queue and an alert bar show how long agents have been blocked.
+- Opening a finished ("done") agent on the device marks it idle.
+
+## How it works
+
+The device pairs like the Heeler phone app. It scans the `heeler.pair` QR code with its camera, then SSHes to your Mac (Remote Login must be on). It pins the Mac's Ed25519 host key and runs `bridge/herdr_device.py` inline over the SSH channel. Nothing is installed on the Mac. The bridge streams agent state and usage as JSON lines, and taps come back as key presses sent with `herdr agent send-keys`.
+
+Wi-Fi credentials come from a Wi-Fi QR code scanned by the same camera.
+
+## Requirements
+
+- Waveshare ESP32-S3-Touch-LCD-3.5-C (the camera model)
+- ESP-IDF v5.5.4
+- A Mac running herdr with the Heeler plugin, with Remote Login enabled
+- `brew install qrencode` for the Wi-Fi QR helper
+
+## Build and flash
+
+```sh
+. ~/esp/esp-idf-v5.5.4/export.sh
+idf.py set-target esp32s3   # once
+idf.py build
+idf.py -p /dev/cu.usbmodem1101 flash monitor
+```
+
+Flashing replaces the factory firmware. Back it up first if you want to keep it (see `CLAUDE.md`).
+
+## First boot
+
+1. Run `tools/wifi_qr.sh` on the Mac and show the QR to the camera.
+2. Run `herdr plugin action invoke heeler.pair` and show that QR to the camera. It expires after 2 minutes. The Heeler code is dense: keep it inside the dashed box on screen and move back slowly, because the camera has fixed focus.
+3. Long-press the status text (top left) to forget Wi-Fi and the Mac and start over.
+
+The device key is added to `~/.ssh/authorized_keys` with the comment `herdr-device`. Delete that line to revoke it.
+
+## Updates over Wi-Fi
+
+The footer shows `<ip>  ota:<token>`. Then:
+
+```sh
+tools/ota.sh <ip> <token>
+```
+
+There are two app slots with rollback. A new image must run for 20 seconds to be kept.
+
+## Layout
+
+- `bridge/herdr_device.py`: the Mac-side bridge (`--selftest` to check it)
+- `main/net.c`: Wi-Fi and the SSH run loop
+- `main/pair.c`: Heeler pairing code decode and enrollment
+- `main/scan.c`: camera and QR decode
+- `main/herdr_ui.c`: LVGL UI
+- `main/ota.c`: OTA endpoint
+- `CLAUDE.md`: hardware notes, pins and gotchas
+
+## License
+
+MIT. The bundled JetBrains Mono font is under the SIL Open Font License.
