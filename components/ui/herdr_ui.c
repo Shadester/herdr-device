@@ -242,6 +242,7 @@ static void set_theme(bool dark)
     if (ui_pairing_active() || dark == (ui_theme == &T_DARK)) return;
     ui_theme = dark ? &T_DARK : &T_LIGHT;
     board_brightness(dark ? BRIGHT_DARK : BRIGHT_LIGHT);
+    ui_agents_widgets_gone();
     lv_obj_clean(ui_scr);  // also stops the alert pulse (its target is deleted)
     build_screen();
     lv_label_set_text(conn_lbl, conn_text);

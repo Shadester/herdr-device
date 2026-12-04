@@ -4,6 +4,8 @@ A desk status panel for [herdr](https://herdr.dev) agents, built on the [Wavesha
 
 <img src="docs/screenshot.png" alt="Agent list, dark theme" width="400"> <img src="docs/screenshot-light.png" alt="Agent list, light theme" width="400">
 
+<img src="docs/screenshot-agent-dark.png" alt="One agent's screen, dark theme" width="400"> <img src="docs/screenshot-agent-light.png" alt="One agent's screen, light theme" width="400">
+
 - Lists your herdr agents with their tab names and state (working, blocked, done, idle).
 - Shows Claude plan usage (5 h and 7 d) with the reset time of each window.
 - Landscape layout (480x320). To turn it 180 degrees, flip the mirror flags in `main/main.c` (display and touch).
@@ -63,7 +65,7 @@ tools/ota.sh <ip> <token>
 
 There are two app slots with rollback. A new image is kept once Wi-Fi is up and it has run for 20 seconds. Otherwise the next reset rolls back.
 
-Debug endpoints on the same port (token required): `GET /screen?t=<token>` returns the LCD as a PPM (add `&demo=1` for canned data with a masked footer, and `&theme=light` or `&theme=dark` to pick the theme), `GET /beep?t=<token>` plays the chime, `GET /stats?t=<token>` shows heap, PSRAM and task stack headroom, `GET /frame?t=<token>` the last camera frame.
+Debug endpoints on the same port (token required): `GET /screen?t=<token>` returns the LCD as a PPM (add `&demo=1` for canned data with a masked footer, `&view=1` with it to open an agent's screen, and `&theme=light` or `&theme=dark` to pick the theme), `GET /beep?t=<token>` plays the chime, `GET /stats?t=<token>` shows heap, PSRAM and task stack headroom, `GET /frame?t=<token>` the last camera frame.
 
 ## Layout
 
@@ -72,7 +74,7 @@ Debug endpoints on the same port (token required): `GET /screen?t=<token>` retur
 - `components/`: `ui`, `board`, `audio`, `camera_scan`, `pairing`, `wifi`, `bridge_link`, `http_service`, `flash_task` (layers and APIs: `docs/architecture.md`)
 - `test/run.sh`: host tests (UI logic and Wi-Fi QR parser in C with sanitizers, bridge selftest on both Pythons)
 - `tools/`: `wifi_qr.sh`, `pair.sh`, `ota.sh`
-- `docs/screenshot.png`, `docs/screenshot-light.png`: made with `/screen?t=<token>&demo=1` (canned data, masked IP and token), converted to PNG
+- `docs/screenshot*.png`: made with `/screen?t=<token>&demo=1` (`&view=1` for the agent screen) (canned data, masked IP and token), converted to PNG
 - `docs/architecture.md`: how it works (bridge, firmware, UI, lifecycle, memory)
 - `CLAUDE.md`: hardware notes, pins and gotchas
 

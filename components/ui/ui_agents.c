@@ -4,6 +4,8 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "esp_lvgl_port.h"
+
 #include "ui_common.h"
 #include "ui_logic.h"
 
@@ -77,6 +79,23 @@ void ui_agents_close(void)
 {
     watch_id[0] = 0;
     ui_set_view_mode(false);
+}
+
+// A theme change deletes every widget. A stale tail_box could match a new object at the same address,
+// so forget it explicitly instead of trusting lv_obj_is_valid.
+void ui_agents_widgets_gone(void)
+{
+    tail_box = NULL;
+}
+
+void herdr_ui_demo_watch(const char *id)
+{
+    if (!lvgl_port_lock(0)) return;
+    strlcpy(watch_id, id, sizeof(watch_id));
+    tail_follow = true;
+    more_keys = false;
+    ui_sig_ok = false;
+    lvgl_port_unlock();
 }
 
 const char *ui_agents_state(void)

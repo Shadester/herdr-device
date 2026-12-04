@@ -1,6 +1,6 @@
 // Debug and maintenance endpoints (all need the device token, see http_service.h). They sit in the app
 // because each one reaches into a different module:
-//   GET /screen[?demo=1&theme=light|dark]  the LCD as PPM (demo = canned data, masked footer)
+//   GET /screen[?demo=1[&view=1]&theme=light|dark]  the LCD as PPM (demo = canned data, masked footer)
 //   GET /frame   last camera frame (PGM)   POST /pair  a pairing code, instead of scanning its QR
 //   GET /beep    play the chime            GET /stats  heap, PSRAM and task stack headroom
 #include <stdio.h>
@@ -112,9 +112,21 @@ static const char DEMO_FMT[] =
     "{\"id\":\"w1:p2\",\"title\":\"private-api\",\"status\":\"working\",\"ctx\":310000,\"ctx_pct\":31},"
     "{\"id\":\"w1:p4\",\"title\":\"private-docs\",\"status\":\"done\",\"ctx\":61000,\"ctx_pct\":6},"
     "{\"id\":\"w1:p6\",\"title\":\"private-web\",\"status\":\"idle\",\"ctx\":107000,\"ctx_pct\":11}],"
-    "\"view\":null,\"usage\":{\"h5\":42,\"d7\":31,\"h5_reset\":\"18:39\",\"d7_reset\":\"Tue 10:00\"},\"asleep\":false,\"dark\":%s}";
+    "\"view\":%s,\"usage\":{\"h5\":42,\"d7\":31,\"h5_reset\":\"18:39\",\"d7_reset\":\"Tue 10:00\"},\"asleep\":false,\"dark\":%s}";
 
-// GET /screen?t=<token>[&demo=1]: the LCD as PPM.
+// One agent's screen for the demo: made-up session, colour runs as the bridge sends them.
+static const char DEMO_VIEW[] =
+    "{\"id\":\"w1:p2\",\"title\":\"private-api\",\"status\":\"working\",\"q\":\"\",\"opts\":[],\"runs\":["
+    "[[\"  \",\"3fb950\"],[\"Update(src/session.ts)\",\"\"]],"
+    "[[\"      Added 6 lines, removed 2 lines\",\"8b949e\"]],"
+    "[[\"  \",\"3fb950\"],[\"Bash(npm test -- session)\",\"\"]],"
+    "[[\"      \",\"8b949e\"],[\"PASS\",\"3fb950\"],[\" src/session.test.ts (14 tests)\",\"8b949e\"]],"
+    "[[\"  Refresh tokens now rotate on every use\",\"\"]],"
+    "[[\"  and the old token stops working at once.\",\"\"]],"
+    "[[\"  Whisking...  \",\"d29922\"],[\"(12s   1.8k tokens)\",\"8b949e\"]]"
+    "]}";
+
+// GET /screen?t=<token>[&demo=1[&view=1][&theme=light|dark]]: the LCD as PPM. view=1 opens an agent's screen.
 static esp_err_t screen_get(httpd_req_t *r)
 {
     if (!http_service_auth(r)) return ESP_FAIL;
@@ -123,9 +135,11 @@ static esp_err_t screen_get(httpd_req_t *r)
     char demo[4] = "";
     if (httpd_query_key_value(q, "demo", demo, sizeof(demo)) == ESP_OK && demo[0] == '1') {
         herdr_ui_set_info("192.168.1.x  ota:xxxxxxxx");  // no real IP or token in a public image
-        char theme[8] = "", line[640];  // &theme=light or dark; default dark
+        char theme[8] = "", view[4] = "", line[1536];  // &theme=light or dark (default dark); &view=1 opens an agent
         httpd_query_key_value(q, "theme", theme, sizeof(theme));
-        snprintf(line, sizeof(line), DEMO_FMT, strcmp(theme, "light") ? "true" : "false");
+        bool detail = httpd_query_key_value(q, "view", view, sizeof(view)) == ESP_OK && view[0] == '1';
+        if (detail) herdr_ui_demo_watch("w1:p2");
+        snprintf(line, sizeof(line), DEMO_FMT, detail ? DEMO_VIEW : "null", strcmp(theme, "light") ? "true" : "false");
         herdr_ui_on_line(line);  // the next real bridge line (within 1 s) puts the real data and theme back
         vTaskDelay(pdMS_TO_TICKS(150));
     }

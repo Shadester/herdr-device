@@ -65,6 +65,7 @@ void ui_agents_keep_watch(cJSON *agents, cJSON *view);  // drop or re-request th
 void ui_agents_close(void);                       // leave the agent's screen, hide the action bar
 const char *ui_agents_state(void);                // watched id and key mode, for the change hash
 void ui_set_view_mode(bool on);
+void ui_agents_widgets_gone(void);                // the screen was cleaned: drop pointers into it
 
 // ui_pair.c
 bool ui_pairing_active(void);
