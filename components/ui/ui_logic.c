@@ -98,8 +98,7 @@ bool ui_backlight_on(bool mac_asleep, uint32_t since_line_ms, bool touched, int3
 {
     if (must_stay_on || touched || wake_left_ms > 0) return true;
     if (since_line_ms > UI_OFFLINE_SHOW_MS) return false;  // link down for a while: Mac asleep or gone
-    if (since_line_ms > UI_STALE_MS) return true;          // link just dropped: show the problem
-    return !mac_asleep;
+    return !mac_asleep;  // the last line said the Mac's display was off: a link that drops now is the Mac sleeping, not a problem
 }
 
 // Which gravity direction means which rotation: +x, -x, +y, -y. A calibration knob: set from /stats accel

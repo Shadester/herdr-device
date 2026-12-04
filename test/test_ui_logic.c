@@ -117,7 +117,9 @@ static void test_backlight(void)
     assert(ui_backlight_on(true, 500, true, 0, false));      // touched
     assert(ui_backlight_on(true, 500, false, 1, false));     // woken by a blocked agent
     assert(!ui_backlight_on(true, 500, false, -5, false));   // wake expired
-    assert(ui_backlight_on(true, 20000, false, 0, false));   // link just dropped: show the problem
+    assert(!ui_backlight_on(true, 20000, false, 0, false));  // display was off, link drops: the Mac is asleep, stay off
+    assert(ui_backlight_on(true, 20000, true, 0, false));    // ... until touched
+    assert(ui_backlight_on(false, 20000, false, 0, false));  // display was on, link drops: show the problem
     assert(ui_backlight_on(false, 60000, false, 0, false));
     assert(!ui_backlight_on(false, 130000, false, 0, false)); // down for minutes: off, Mac awake or not
     assert(!ui_backlight_on(true, 3600000, false, 0, false)); // overnight
