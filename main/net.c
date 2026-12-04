@@ -21,6 +21,7 @@
 #include "nvs.h"
 
 #include "herdr.h"
+#include "ui.h"
 #include "pair.h"
 #include "scan.h"
 

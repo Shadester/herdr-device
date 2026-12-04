@@ -42,7 +42,7 @@ void ui_agents_line(cJSON *agents, int *waiting, int *age_sum)
         const char *id = cJSON_GetStringValue(cJSON_GetObjectItem(a, "id"));
         if (!st || !id) continue;
         if (!strcmp(st, "blocked")) ui_age_blocked(&ages, id, now);
-        if (ui_chime_update(&chimes, id, st)) beep_done();
+        if (ui_chime_update(&chimes, id, st)) ui_hooks.chime();
     }
     ui_age_end(&ages);
     ui_chime_end(&chimes);
@@ -69,7 +69,7 @@ void ui_agents_keep_watch(cJSON *agents, cJSON *view)
         watch_id[0] = 0;
         ui_sig_ok = false;
     } else if (!cJSON_IsObject(view)) {  // bridge restarted: ask again
-        herdr_net_send_key(watch_id, "watch");
+        ui_hooks.send_key(watch_id, "watch");
     }
 }
 
@@ -96,7 +96,7 @@ static void rerender(void *arg)  // lv_async_call: runs in the LVGL task, lock h
 static void on_key(lv_event_t *e)
 {
     const char *key = lv_event_get_user_data(e);
-    herdr_net_send_key(watch_id, key);
+    ui_hooks.send_key(watch_id, key);
     lv_obj_add_state(lv_event_get_target(e), LV_STATE_DISABLED);  // one tap per prompt state; a fresh line rebuilds
     ui_sig_ok = false;
 }
@@ -107,7 +107,7 @@ static void on_row(lv_event_t *e)
     strlcpy(watch_id, id, sizeof(watch_id));
     tail_follow = true;
     more_keys = false;
-    herdr_net_send_key(id, "watch");
+    ui_hooks.send_key(id, "watch");
     ui_sig_ok = false;
     lv_async_call(rerender, NULL);
 }
@@ -116,7 +116,7 @@ static void on_back(lv_event_t *e)
 {
     watch_id[0] = 0;
     more_keys = false;
-    herdr_net_send_key("", "watch");
+    ui_hooks.send_key("", "watch");
     ui_sig_ok = false;
     lv_async_call(rerender, NULL);
 }

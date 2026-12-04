@@ -9,7 +9,7 @@ A desk status panel for [herdr](https://herdr.dev) agents, built on the [Wavesha
 - Landscape layout (480x320). To turn it 180 degrees, flip the mirror flags in `main/main.c` (display and touch).
 - Tap an agent to see its screen (coloured, monospace). Tap options to answer a blocked prompt, including multi-select prompts with Next/Submit.
 - A waiting queue and an alert bar show how long agents have been blocked.
-- Dark and light theme follow the Mac's appearance (the bridge reports it). The backlight is 100% in dark and 60% in light (`BRIGHT_DARK` and `BRIGHT_LIGHT` in `main/herdr_ui.c`).
+- Dark and light theme follow the Mac's appearance (the bridge reports it). The backlight is 100% in dark and 60% in light (`BRIGHT_DARK` and `BRIGHT_LIGHT` in `components/ui/herdr_ui.c`).
 - Each agent row shows its context fill (tokens and percent of a 1M window). The screen turns off with the Mac's display and wakes on touch or when an agent starts waiting. A short chime plays when an agent finishes.
 - Opening a finished ("done") agent on the device marks it idle.
 
@@ -68,13 +68,10 @@ Debug endpoints on the same port (token required): `GET /screen?t=<token>` retur
 ## Layout
 
 - `bridge/herdr_device.py`: the Mac-side bridge (`--selftest` to check it)
-- `main/net.c`: Wi-Fi and the SSH run loop
-- `main/pair.c`: Heeler pairing code decode and enrollment
-- `main/scan.c`: camera and QR decode
-- `main/herdr_ui.c`: UI frame, theme, backlight, bridge line handling. `ui_agents.c` (list, agent screen), `ui_pair.c` (pairing screen), `ui_widgets.c`, `ui_common.h` (file map)
-- `main/ui_logic.c`: UI decisions without LVGL (ages, chime, option parsing, backlight), tested on the host
+- `main/`: the app: `net.c` (Wi-Fi, SSH run loop), `pair.c`, `scan.c`, `ota.c`, `beep.c`, `main.c`
+- `components/ui/`: the status panel UI (`herdr_ui.c`, `ui_agents.c`, `ui_pair.c`) and `ui_logic.c`, tested on the host
+- `components/board/`: Waveshare board bring-up (display, touch, backlight, I2C)
 - `test/run.sh`: host tests (C logic with sanitizers, bridge selftest on both Pythons)
-- `main/ota.c`: OTA, `/pair`, `/screen` and `/frame` endpoints
 - `tools/`: `wifi_qr.sh`, `pair.sh`, `ota.sh`
 - `docs/screenshot.png`, `docs/screenshot-light.png`: made with `/screen?t=<token>&demo=1` (canned data, masked IP and token), converted to PNG
 - `docs/architecture.md`: how it works (bridge, firmware, UI, lifecycle, memory)

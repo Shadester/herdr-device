@@ -11,7 +11,7 @@
 #include "lvgl.h"
 
 #include "board.h"
-#include "herdr.h"
+#include "ui.h"
 
 // Palettes (GitHub dark / light inspired). The bridge reports the Mac's appearance; the device follows
 // it (set_theme rebuilds the screen). Tail boxes stay dark in both: ANSI colours assume it.
@@ -50,6 +50,8 @@ lv_obj_t *ui_sized_label(lv_obj_t *parent, const char *text, uint32_t color, con
 lv_obj_t *ui_plain(lv_obj_t *parent);  // transparent, borderless, non-scrolling
 lv_obj_t *ui_card(lv_obj_t *parent, uint32_t bg, uint32_t border);
 lv_obj_t *ui_button(lv_obj_t *parent, const char *text, uint32_t bg, uint32_t fg, int grow, const void *user, lv_event_cb_t cb);
+
+extern ui_hooks_t ui_hooks;  // what the UI may call outside itself; never NULL members after start
 
 // State shared between the screens (defined in herdr_ui.c)
 extern lv_obj_t *ui_scr, *ui_body, *ui_actbar;

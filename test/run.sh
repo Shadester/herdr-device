@@ -3,7 +3,7 @@
 set -e
 cd "$(dirname "$0")/.."
 out=$(mktemp -d)
-cc -Wall -Wextra -Werror -fsanitize=address,undefined -Imain test/test_ui_logic.c main/ui_logic.c -o "$out/t"
+cc -Wall -Wextra -Werror -fsanitize=address,undefined -Icomponents/ui test/test_ui_logic.c components/ui/ui_logic.c -o "$out/t"
 "$out/t"
 for py in python3 /usr/bin/python3; do
     [ -x "$(command -v $py)" ] && $py bridge/herdr_device.py --selftest

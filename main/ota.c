@@ -17,6 +17,7 @@
 #include "esp_timer.h"
 #include "esp_wifi.h"
 #include "herdr.h"
+#include "ui.h"
 #include "scan.h"
 
 static const char *TAG = "ota";

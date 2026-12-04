@@ -33,22 +33,30 @@ The line also acts as a heartbeat: if the device hears nothing for 6 s it drops 
 
 `python3 bridge/herdr_device.py` prints the lines; `--selftest` checks the parsers.
 
-## Firmware (`main/`)
+## Firmware layers
 
-| File | Job |
-|---|---|
-| `main.c` | Board bring-up: I2C, expander, display, touch, LVGL, backlight (LEDC), then starts everything |
-| `net.c` | Wi-Fi, the SSH run loop (`ssh` task, PSRAM stack), forget/unpair, OTA validation timer, `herdr_flash_run` |
-| `pair.c` | Heeler pairing code decode, enrollment, NVS storage of the Mac's host key and the device key |
-| `scan.c` | OV5640 camera and QR decode (quirc) for Wi-Fi and pairing codes |
-| `ota.c` | HTTP server on :8080: `/ota`, `/pair`, `/screen`, `/frame`, `/beep`, `/stats` (token required) |
-| `beep.c` | ES8311 audio and the chime (amp enable is TCA9554 pin 7) |
-| `herdr_ui.c` | UI frame (header, usage meters, footer), theme, backlight, handling of each bridge line |
-| `ui_agents.c` | Agent list and one agent's screen (screen tail or option cards, action bar) |
-| `ui_pair.c` | Pairing screen with the camera preview |
-| `ui_widgets.c`, `ui_common.h` | Palette-aware widget helpers, shared declarations |
-| `ui_logic.c` | UI decisions without LVGL: waiting time, chime trigger, option parsing, backlight rule, change hash |
-| `board.h`, `herdr.h` | Pins and sizes; the cross-module API |
+```
+main/        app: wiring and the behaviour of the device
+  main.c       app_main: board, camera, audio, UI, then network; wires the UI hooks
+  net.c        Wi-Fi, the SSH run loop (ssh task, PSRAM stack), forget, OTA validation, herdr_flash_run
+  pair.c       Heeler pairing code decode, enrollment, NVS (Mac host key, device key)
+  scan.c       OV5640 camera and QR decode (quirc)
+  ota.c        HTTP server :8080: /ota /pair /screen /frame /beep /stats (token required)
+  beep.c       ES8311 audio and the chime
+  herdr.h      the app-level API between those files
+components/ui/      status panel UI; knows nothing about the network or audio
+  ui.h         public API and ui_hooks_t (send_key, forget, chime), set by main.c
+  herdr_ui.c   frame (header, usage meters, footer), theme, backlight rule, bridge line handling
+  ui_agents.c  agent list, one agent's screen (tail or option cards), action bar
+  ui_pair.c    pairing screen with the camera preview
+  ui_widgets.c, ui_common.h   palette-aware widgets, shared declarations (internal)
+  ui_logic.c   decisions without LVGL: waiting time, chime trigger, option parsing, backlight rule, hash
+components/board/   Waveshare ESP32-S3-Touch-LCD-3.5-C bring-up
+  board.h      pins and sizes, board_init, board_backlight, board_brightness
+  board.c      backlight (LEDC), I2C bus, LCD reset via expander, ST7796, FT6336, LVGL port
+```
+
+Dependencies point down: main uses ui and board; ui uses board; board uses only drivers. The UI reaches the network and speaker only through the hooks main.c passes to `herdr_ui_start`, so it can be changed or tested without them. Each component declares its managed dependencies in its own `idf_component.yml`.
 
 ## Lifecycle
 
@@ -75,4 +83,4 @@ Two 3 MB app slots with rollback. A new image is marked valid only after Wi-Fi i
 
 ## Tests
 
-`test/run.sh`: the UI logic in C (`test/test_ui_logic.c`, built with ASan/UBSan on the host) and the bridge `--selftest` on both Pythons. Firmware, camera and UI drawing are checked on the device (`/screen?demo=1&theme=light|dark` renders canned data without a bridge).
+`test/run.sh`: the UI logic in C (`test/test_ui_logic.c`, against `components/ui/ui_logic.c`, built with ASan/UBSan on the host) and the bridge `--selftest` on both Pythons. Firmware, camera and UI drawing are checked on the device (`/screen?demo=1&theme=light|dark` renders canned data without a bridge).

@@ -18,6 +18,7 @@ const theme_t *ui_theme = &T_DARK;
 #define BRIGHT_DARK 100  // backlight %, tune by eye
 #define BRIGHT_LIGHT 60
 
+ui_hooks_t ui_hooks;
 lv_obj_t *ui_scr, *ui_body, *ui_actbar;
 bool ui_sig_ok;  // false = the next line rebuilds the body even if its content hash is unchanged
 cJSON *ui_cur;
@@ -39,7 +40,7 @@ static void on_forget(lv_event_t *e)
     int what = (int)(intptr_t)lv_event_get_user_data(e);  // 0 cancel, 1 pairing, 2 Wi-Fi and pairing
     lv_obj_delete_async(forget_dlg);
     forget_dlg = NULL;
-    if (what) herdr_net_unpair(what == 2);
+    if (what) ui_hooks.forget(what == 2);
 }
 
 static void on_unpair(lv_event_t *e)
@@ -112,7 +113,7 @@ static void backlight_timer(lv_timer_t *t)
     bool on = ui_backlight_on(mac_asleep, now - last_line_ms > 15000, lv_display_get_inactive_time(NULL) < WAKE_MS,
                               (int32_t)(wake_until_ms - now));
     static int last = -1;
-    if (on != last) herdr_backlight(on);
+    if (on != last) board_backlight(on);
     last = on;
 }
 
@@ -238,7 +239,7 @@ static void set_theme(bool dark)
 {
     if (ui_pairing_active() || dark == (ui_theme == &T_DARK)) return;
     ui_theme = dark ? &T_DARK : &T_LIGHT;
-    herdr_brightness(dark ? BRIGHT_DARK : BRIGHT_LIGHT);
+    board_brightness(dark ? BRIGHT_DARK : BRIGHT_LIGHT);
     lv_obj_clean(ui_scr);  // also stops the alert pulse (its target is deleted)
     build_screen();
     lv_label_set_text(conn_lbl, conn_text);
@@ -338,13 +339,16 @@ void herdr_ui_set_info(const char *text)
     }
 }
 
-void herdr_ui_start(void)
+void herdr_ui_start(const ui_hooks_t *hooks)
 {
+    ui_hooks = *hooks;
+    if (!lvgl_port_lock(0)) return;
     ui_scr = lv_screen_active();
     last_line_ms = lv_tick_get();
     lv_timer_create(backlight_timer, 500, NULL);
     ui_widgets_init();
     build_screen();
+    lvgl_port_unlock();
 }
 
 // Debug: snapshot of the active screen as RGB565 in PSRAM. Caller frees with heap_caps_free.

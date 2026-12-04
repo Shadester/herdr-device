@@ -21,3 +21,13 @@
 #define AUDIO_LRCK 15
 #define AUDIO_DATA_TO_CODEC 16
 #define AUDIO_DATA_FROM_CODEC 14
+
+// Board bring-up (board.c): backlight, I2C, LCD reset, display, touch and the LVGL port.
+// Returns the I2C bus shared by expander, touch, PMU, IMU, RTC, codec and camera.
+#include <stdbool.h>
+
+#include "driver/i2c_master.h"
+
+i2c_master_bus_handle_t board_init(void);
+void board_backlight(bool on);     // on/off at the current brightness
+void board_brightness(int pct);    // 1..100, applied now if the backlight is on

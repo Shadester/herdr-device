@@ -15,6 +15,7 @@
 #include "quirc.h"
 
 #include "herdr.h"
+#include "ui.h"
 
 static const char *TAG = "scan";
 
