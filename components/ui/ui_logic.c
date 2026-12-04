@@ -94,9 +94,12 @@ void ui_chime_end(ui_chime_t *c)
         if (!c->s[i].seen) c->s[i].id[0] = 0;
 }
 
-bool ui_backlight_on(bool mac_asleep, bool no_recent_line, bool touched, int32_t wake_left_ms)
+bool ui_backlight_on(bool mac_asleep, uint32_t since_line_ms, bool touched, int32_t wake_left_ms, bool must_stay_on)
 {
-    return !mac_asleep || no_recent_line || touched || wake_left_ms > 0;
+    if (must_stay_on || touched || wake_left_ms > 0) return true;
+    if (since_line_ms > UI_OFFLINE_SHOW_MS) return false;  // link down for a while: Mac asleep or gone
+    if (since_line_ms > UI_STALE_MS) return true;          // link just dropped: show the problem
+    return !mac_asleep;
 }
 
 uint32_t ui_hash_init(void)

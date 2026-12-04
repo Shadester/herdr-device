@@ -111,12 +111,19 @@ static void test_chime(void)
 
 static void test_backlight(void)
 {
-    assert(ui_backlight_on(false, false, false, 0));   // Mac awake
-    assert(!ui_backlight_on(true, false, false, 0));   // Mac asleep, nothing else
-    assert(ui_backlight_on(true, true, false, 0));     // asleep but no recent line: stay on
-    assert(ui_backlight_on(true, false, true, 0));     // touched
-    assert(ui_backlight_on(true, false, false, 1));    // woken by a blocked agent
-    assert(!ui_backlight_on(true, false, false, -5));  // wake expired
+    // (mac_asleep, ms since last line, touched, wake_left, must_stay_on)
+    assert(ui_backlight_on(false, 500, false, 0, false));    // Mac awake
+    assert(!ui_backlight_on(true, 500, false, 0, false));    // Mac asleep, nothing else
+    assert(ui_backlight_on(true, 500, true, 0, false));      // touched
+    assert(ui_backlight_on(true, 500, false, 1, false));     // woken by a blocked agent
+    assert(!ui_backlight_on(true, 500, false, -5, false));   // wake expired
+    assert(ui_backlight_on(true, 20000, false, 0, false));   // link just dropped: show the problem
+    assert(ui_backlight_on(false, 60000, false, 0, false));
+    assert(!ui_backlight_on(false, 130000, false, 0, false)); // down for minutes: off, Mac awake or not
+    assert(!ui_backlight_on(true, 3600000, false, 0, false)); // overnight
+    assert(ui_backlight_on(false, 3600000, true, 0, false));  // a touch wakes it
+    assert(ui_backlight_on(false, 3600000, false, 0, true));  // pairing screen never turns off
+    assert(ui_backlight_on(true, 3600000, false, 0, true));
 }
 
 static void test_hash(void)

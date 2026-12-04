@@ -39,7 +39,12 @@ bool ui_chime_update(ui_chime_t *c, const char *id, const char *status);  // tru
 void ui_chime_end(ui_chime_t *c);  // forgets closed agents, so their slots are reusable
 
 // Screen follows the Mac's display. wake_left_ms > 0: a touch or new blocked agent woke it recently.
-bool ui_backlight_on(bool mac_asleep, bool no_recent_line, bool touched, int32_t wake_left_ms);
+// No line from the bridge: the link is down, so show that for UI_OFFLINE_SHOW_MS (a real problem stays
+// visible), then turn off (the Mac is most likely asleep). A touch or a screen that must stay up
+// (pairing, Wi-Fi setup) overrides.
+#define UI_STALE_MS 15000
+#define UI_OFFLINE_SHOW_MS 120000
+bool ui_backlight_on(bool mac_asleep, uint32_t since_line_ms, bool touched, int32_t wake_left_ms, bool must_stay_on);
 
 uint32_t ui_hash_init(void);
 uint32_t ui_hash(uint32_t h, const char *s);  // FNV-1a, feed several strings in turn

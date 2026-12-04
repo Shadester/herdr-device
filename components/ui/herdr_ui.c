@@ -101,7 +101,8 @@ static void set_waiting(int n)
 // ---------- backlight ----------
 
 // Screen follows the Mac: the bridge reports when the Mac's display is asleep. A touch or a newly
-// blocked agent lights it for WAKE_MS. No fresh line (offline) = stay on, so problems stay visible.
+// blocked agent lights it for WAKE_MS. No fresh line: stay on for two minutes so a problem is seen, then
+// off (the Mac is most likely asleep). See ui_backlight_on.
 #define WAKE_MS 30000
 static atomic_bool mac_asleep;  // written by the ssh task, read by the LVGL timer
 static _Atomic uint32_t last_line_ms, wake_until_ms;
@@ -110,8 +111,8 @@ static void backlight_timer(lv_timer_t *t)
 {
     (void)t;
     uint32_t now = lv_tick_get();
-    bool on = ui_backlight_on(mac_asleep, now - last_line_ms > 15000, lv_display_get_inactive_time(NULL) < WAKE_MS,
-                              (int32_t)(wake_until_ms - now));
+    bool on = ui_backlight_on(mac_asleep, now - last_line_ms, lv_display_get_inactive_time(NULL) < WAKE_MS,
+                              (int32_t)(wake_until_ms - now), ui_pairing_active());
     static int last = -1;
     if (on != last) board_backlight(on);
     last = on;

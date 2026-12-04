@@ -82,7 +82,7 @@ The UI's outward calls (send a key, forget the Mac, chime) are hooks that `main.
 - Each bridge line is parsed in `herdr_ui_on_line` (any task, takes the LVGL lock). It sets the theme, usage meters, waiting alert and backlight inputs, then hashes what shows in the body. The body is rebuilt only when the hash changes.
 - The list shows blocked agents first (red, with "waiting Nm"), then the rest, each with context tokens and fill.
 - Tapping a row opens that agent: a blocked prompt becomes tappable option cards (multi-select with Next); otherwise the coloured screen tail in a monospace font. The tail keeps your scroll position unless you were at the bottom.
-- Theme follows the Mac (dark or light); backlight is 100% dark, 60% light, and follows the Mac's display sleep (a touch or a newly blocked agent wakes it for 30 s; with no recent line it stays on).
+- Theme follows the Mac (dark or light); backlight is 100% dark, 60% light, and follows the Mac's display sleep (a touch or a newly blocked agent wakes it for 30 s; with no line from the bridge it stays on for 2 minutes so a problem is seen, then turns off, since the Mac is most likely asleep; pairing screens never turn off).
 - A chime plays when an agent goes from working to done.
 
 ## Memory and tasks
