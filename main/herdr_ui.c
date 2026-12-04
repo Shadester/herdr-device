@@ -797,7 +797,7 @@ static lv_obj_t *meter_bar(lv_obj_t *parent, int x)
 static void make_meter(meter_t *m, const char *name, int x)
 {
     lv_obj_t *row = plain(scr);
-    lv_obj_set_size(row, 130, 24);
+    lv_obj_set_size(row, LV_SIZE_CONTENT, 24);  // grows with the reset text, no clipping
     lv_obj_align(row, LV_ALIGN_TOP_LEFT, x, 3);
     lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_END);
