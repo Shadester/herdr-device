@@ -319,11 +319,11 @@ static void imu_timer(lv_timer_t *t)
     if (r >= 0) rotate(r);
 }
 
-void herdr_ui_demo_rotate(int rot)
+void herdr_ui_demo_rotate(int rot, int hold_s)
 {
     if (!lvgl_port_lock(0)) return;
     hold = true;
-    hold_until_ms = lv_tick_get() + 30000;
+    hold_until_ms = lv_tick_get() + hold_s * 1000;
     if (rot != orient.cur) rotate(rot);
     lvgl_port_unlock();
 }

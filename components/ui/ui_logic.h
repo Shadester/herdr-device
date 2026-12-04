@@ -46,9 +46,10 @@ void ui_chime_end(ui_chime_t *c);  // forgets closed agents, so their slots are 
 #define UI_OFFLINE_SHOW_MS 120000
 bool ui_backlight_on(bool mac_asleep, uint32_t since_line_ms, bool touched, int32_t wake_left_ms, bool must_stay_on);
 
-// Screen rotation from gravity (raw accelerometer, 16384 per g). A new orientation needs one axis clearly
-// down (> 0.7 g and 0.12 g ahead of the other, so a tilt near 45 degrees never flaps) for UI_ORIENT_HOLD
-// polls in a row. Lying flat (z down) keeps the current one. Zeroed state = rotation 0.
+// Screen rotation from gravity (raw accelerometer, 16384 per g). A new orientation needs the gravity
+// direction in the screen plane clearly along one axis (> 0.3 g, 0.12 g ahead of the other, so a tilt near 45
+// degrees never flaps) for UI_ORIENT_HOLD polls in a row. Lying flat (no in-plane gravity) keeps the current
+// one. A reclined device (z large) still counts. Zeroed state = rotation 0.
 #define UI_ORIENT_HOLD 3
 typedef struct { int cur, cand, count; } ui_orient_t;
 int ui_orient_step(ui_orient_t *s, int ax, int ay, int az);  // new rotation 0..3, or -1 = unchanged

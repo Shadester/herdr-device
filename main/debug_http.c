@@ -130,14 +130,17 @@ static const char DEMO_VIEW[] =
     "]}";
 
 // GET /screen?t=<token>[&rot=0..3][&demo=1[&view=1][&theme=light|dark]]: the LCD as PPM. view=1 opens an agent's screen;
-// rot turns the screen for 30 s (0 landscape, 1 portrait, 2 landscape turned over, 3 portrait turned over).
+// rot turns the screen for hold seconds (default 30; 0 landscape, 1 portrait, 2 landscape turned over, 3 portrait turned over).
 static esp_err_t screen_get(httpd_req_t *r)
 {
     if (!http_service_auth(r)) return ESP_FAIL;
     char q[96] = "";
     httpd_req_get_url_query_str(r, q, sizeof(q));
-    char demo[4] = "", rot[4] = "";
-    if (httpd_query_key_value(q, "rot", rot, sizeof(rot)) == ESP_OK && rot[0] >= '0' && rot[0] <= '3') herdr_ui_demo_rotate(rot[0] - '0');
+    char demo[4] = "", rot[4] = "", hold[8] = "";
+    if (httpd_query_key_value(q, "rot", rot, sizeof(rot)) == ESP_OK && rot[0] >= '0' && rot[0] <= '3') {
+        int secs = httpd_query_key_value(q, "hold", hold, sizeof(hold)) == ESP_OK ? atoi(hold) : 30;
+        herdr_ui_demo_rotate(rot[0] - '0', secs > 0 && secs <= 3600 ? secs : 30);
+    }
     if (httpd_query_key_value(q, "demo", demo, sizeof(demo)) == ESP_OK && demo[0] == '1') {
         herdr_ui_set_info("192.168.1.x  ota:xxxxxxxx");  // no real IP or token in a public image
         char theme[8] = "", view[4] = "", multi[4] = "", line[1536];  // &theme=light or dark (default dark); &view=1 opens an agent

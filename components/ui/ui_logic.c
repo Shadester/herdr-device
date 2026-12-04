@@ -111,7 +111,8 @@ int ui_orient_step(ui_orient_t *s, int ax, int ay, int az)
     int axx = ax < 0 ? -ax : ax, ayy = ay < 0 ? -ay : ay, azz = az < 0 ? -az : az;
     int big = axx > ayy ? axx : ayy, small = axx > ayy ? ayy : axx;
     int want = -1;
-    if (big > 11469 && big > azz && big - small > 2000)  // 0.7 g, 0.12 g
+    (void)azz;  // a reclined device (z large) still has a clear in-plane direction; flat has none
+    if (big > 4915 && big - small > 2000)  // 0.3 g in the screen plane, 0.12 g ahead of the other axis
         want = ORIENT_OF[axx > ayy ? (ax > 0 ? 0 : 1) : (ay > 0 ? 2 : 3)];
     if (want < 0 || want == s->cur) {
         s->count = 0;

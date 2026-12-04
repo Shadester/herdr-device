@@ -152,6 +152,8 @@ static void test_orient(void)
     assert(orient_feed(&o, 1, 16000, 0, 0) == 1);        // the third switches (+x down)
     assert(orient_feed(&o, 5, 16000, 0, 0) == -1);       // already there
     assert(orient_feed(&o, 3, 0, 0, 16384) == -1);       // flat keeps it
+    assert(orient_feed(&o, 3, 1500, -900, -16300) == -1);  // nearly flat too
+    assert(orient_feed(&o, 3, 9123, -954, -14645) == -1);  // reclined, still +x: already there
     assert(orient_feed(&o, 3, -16000, 0, 0) == 3);       // -x down
     assert(orient_feed(&o, 3, 0, 16000, 0) == 0);        // +y down is the base
     assert(orient_feed(&o, 3, 0, -16000, 0) == 2);       // -y down: turned over

@@ -138,7 +138,6 @@ int board_power_audio(void)
 // ---------- IMU (QMI8658) and rotation ----------
 
 static i2c_master_dev_handle_t imu;  // NULL when the chip does not answer: no auto-rotate, nothing else changes
-static esp_lcd_touch_handle_t touch_h;
 
 // QMI8658 registers (datasheet): 0x00 WHO_AM_I (0x05), 0x02 CTRL1 (bit6 address auto-increment), 0x03 CTRL2
 // accel full scale and rate, 0x08 CTRL7 (bit0 accel on), 0x35.. accel X/Y/Z, 16 bit little endian.
@@ -178,22 +177,11 @@ bool board_accel(int16_t xyz[3])
     return true;
 }
 
-// Touch axes per rotation (the port turns the panel but not the touch). Rotations 90 and 270 follow the
-// panel's pattern and are checked on hardware.
-static const struct { bool swap, mx, my; } touch_rot[4] = {
-    {1, 0, 1},  // 0: landscape (the base setup)
-    {0, 1, 1},  // 90: portrait
-    {1, 1, 0},  // 180: landscape, turned over
-    {0, 0, 0},  // 270: portrait, turned over
-};
-
+// The panel is turned by the port (swap/mirror) and the touch points by LVGL itself (lv_indev_pointer_proc
+// rotates them by the display rotation), so the touch driver keeps reporting in the base landscape frame.
 void board_set_rotation(int rot)
 {
-    rot &= 3;
-    lv_display_set_rotation(lv_display_get_default(), (lv_display_rotation_t)rot);
-    esp_lcd_touch_set_swap_xy(touch_h, touch_rot[rot].swap);
-    esp_lcd_touch_set_mirror_x(touch_h, touch_rot[rot].mx);
-    esp_lcd_touch_set_mirror_y(touch_h, touch_rot[rot].my);
+    lv_display_set_rotation(lv_display_get_default(), (lv_display_rotation_t)(rot & 3));
 }
 
 i2c_master_bus_handle_t board_init(void)
@@ -261,7 +249,6 @@ i2c_master_bus_handle_t board_init(void)
     };
     esp_lcd_touch_handle_t touch = NULL;
     ESP_ERROR_CHECK(esp_lcd_touch_new_i2c_ft5x06(touch_io, &touch_cfg, &touch));
-    touch_h = touch;
 
     // LVGL
     lvgl_port_cfg_t lvgl_cfg = ESP_LVGL_PORT_INIT_CONFIG();
