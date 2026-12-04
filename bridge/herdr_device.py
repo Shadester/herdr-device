@@ -385,9 +385,7 @@ def usage():
             out["d7_reset"] = datetime.fromisoformat(r7.replace("Z", "+00:00")).astimezone().strftime("%a %H:%M")
         return out
     except Exception as e:
-        if not os.environ.get("HERDR_DEVICE_DEBUG"):  # opt-in trace: this runs headless over ssh
-            return None
-        try:
+        try:  # headless over ssh: leave the reason where it can be read on the Mac
             with open("/tmp/herdr-device-usage.log", "w") as f:
                 f.write(f"{datetime.now()} {type(e).__name__}: {e}\n")
                 f.write(f"rc={locals().get('r') and r.returncode}\nstdout={(locals().get('r') and r.stdout or '')[:500]}\n")
@@ -538,8 +536,13 @@ def main():
     remotes.start()
 
     def refresh_usage():  # slow (node + network): off the heartbeat loop
+        good_at = 0
         while True:
-            usage_box[0] = usage()
+            u = usage()
+            if u:
+                good_at = time.time()
+            if u or time.time() - good_at > 3600:  # a failed refresh (rate limit, offline) keeps the last numbers for an hour
+                usage_box[0] = u
             time.sleep(USAGE_EVERY_S)
 
     threading.Thread(target=refresh_usage, daemon=True).start()
