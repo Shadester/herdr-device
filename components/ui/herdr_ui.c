@@ -25,7 +25,7 @@ cJSON *ui_cur;
 
 static lv_obj_t *alert_bar, *conn_dot, *conn_lbl, *wait_pill, *wait_lbl, *info_lbl;
 // One usage meter: dim name, coloured percent (by level), dim reset time, bar below.
-typedef struct { lv_obj_t *name, *pct, *rst, *bar; } meter_t;
+typedef struct { lv_obj_t *pct, *rst, *bar; } meter_t;
 static meter_t m5, m7;
 static char conn_text[32] = "starting", info_text[64];  // kept so a theme rebuild can restore them
 static uint32_t sig_h;  // hash of the last rendered content; skip rebuild when unchanged
@@ -158,7 +158,7 @@ static void make_meter(meter_t *m, const char *name, int x)
     lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_END);
     lv_obj_set_style_pad_column(row, 5, 0);
     lv_obj_remove_flag(row, LV_OBJ_FLAG_CLICKABLE);
-    m->name = ui_sized_label(row, name, COL_DIM, F_SM);
+    ui_sized_label(row, name, COL_DIM, F_SM);
     m->pct = ui_sized_label(row, "--", COL_DIM, F_LG);
     m->rst = ui_sized_label(row, "", COL_DIM, F_SM);
     m->bar = meter_bar(ui_scr, x);

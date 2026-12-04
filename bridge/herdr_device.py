@@ -59,11 +59,6 @@ def tail_idx(plain, n=TEXT_LINES):
     return [i for i in range(end) if plain[i].strip()][-n:]
 
 
-def tail_text(raw, n=TEXT_LINES):
-    plain = [l.rstrip() for l in ANSI.sub("", raw).splitlines()]
-    return "\n".join(plain[i] for i in tail_idx(plain, n))
-
-
 def color_hex(params, cur):
     """Foreground colour after one SGR sequence ("" = default)."""
     p = [int(x) if x.isdigit() else 0 for x in params.replace(":", ";").split(";")] if params else [0]
@@ -349,6 +344,9 @@ def selftest():
     assert snapshot(ag, seen=seen)[0][0]["status"] == "working" and not seen
     assert parse_question("Do you want to proceed?\n│ ❯ 1. Yes\n│   2. No") == "Do you want to proceed?"
     assert sanitize("\x1b[31m❯ hi─\x1b[0m") == "  hi "
+    def tail_text(raw, n=TEXT_LINES):  # plain text of the lines tail_idx keeps
+        plain = [l.rstrip() for l in ANSI.sub("", raw).splitlines()]
+        return "\n".join(plain[i] for i in tail_idx(plain, n))
     assert tail_text("a\n\n\nb\nc", 2) == "b\nc"
     assert tail_text("work\n✳ Whisking\n" + "─" * 20 + " x ─\n❯\n" + "─" * 20 + "\n  status\n  more") == "work\n✳ Whisking"
     assert valid_command({"id": "w1:p1", "key": "1"}, {"w1:p1"})

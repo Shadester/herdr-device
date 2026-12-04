@@ -11,8 +11,6 @@
 
 #define I2C_SDA 8
 #define I2C_SCL 7
-#define TCA9554_ADDR 0x20
-#define TCA_PIN_LCD_RST 1  // expander pin 1 resets LCD and touch
 
 // Audio (ES8311), as in Waveshare's ESP-IDF example: despite their "record/playback" comments, playback
 // data leaves the ESP32 on GPIO 16 (I2S dout).

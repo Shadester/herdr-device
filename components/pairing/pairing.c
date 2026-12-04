@@ -148,7 +148,7 @@ static void put_str(uint8_t **p, const void *s, uint32_t n)
 
 // Heeler hands out only the 32-byte Ed25519 seed. Derive the public key, then wrap both
 // as an unencrypted openssh-key-v1 file, which libssh can import.
-ssh_key pair_key_from_seed(const uint8_t seed[32])
+static ssh_key pair_key_from_seed(const uint8_t seed[32])
 {
     uint8_t h[64], pub[32], priv[64];
     mbedtls_sha512(seed, 32, h, 0);

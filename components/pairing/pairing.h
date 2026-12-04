@@ -33,6 +33,5 @@ bool pair_decode(const char *code, pair_code_t *out, const char **err);
 ssh_session pair_connect(const pair_cfg_t *cfg, ssh_key key, char *err, size_t errlen);
 // Full enrollment: bootstrap login, send a fresh device key, save to NVS into *saved.
 bool pair_enroll(const pair_code_t *code, pair_cfg_t *saved, char *err, size_t errlen);
-ssh_key pair_key_from_seed(const uint8_t seed[32]);  // exposed for tests
 bool pair_load(pair_cfg_t *cfg);
 void pair_clear(void);
