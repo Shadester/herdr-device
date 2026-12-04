@@ -19,4 +19,5 @@ void herdr_ui_scan_status(const char *text);   // aiming hint under the camera p
 void herdr_ui_set_info(const char *text);      // footer line (IP, OTA token)
 void herdr_ui_preview(const uint8_t *gray, int w, int h);  // 160x120 grayscale frame
 void herdr_ui_demo_watch(const char *id);  // open an agent's screen locally, without asking the bridge (README screenshots)
+void herdr_ui_demo_rotate(int rot);  // rotate now and hold off the IMU for 30 s (README screenshots, /screen?rot=)
 uint16_t *herdr_ui_screenshot(int *w, int *h);  // RGB565 snapshot of the screen (PSRAM); free with heap_caps_free

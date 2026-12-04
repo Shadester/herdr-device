@@ -102,6 +102,31 @@ bool ui_backlight_on(bool mac_asleep, uint32_t since_line_ms, bool touched, int3
     return !mac_asleep;
 }
 
+// Which gravity direction means which rotation: +x, -x, +y, -y. A calibration knob: set from /stats accel
+// readings with the device held in each orientation.
+static const int ORIENT_OF[4] = {1, 3, 0, 2};
+
+int ui_orient_step(ui_orient_t *s, int ax, int ay, int az)
+{
+    int axx = ax < 0 ? -ax : ax, ayy = ay < 0 ? -ay : ay, azz = az < 0 ? -az : az;
+    int big = axx > ayy ? axx : ayy, small = axx > ayy ? ayy : axx;
+    int want = -1;
+    if (big > 11469 && big > azz && big - small > 2000)  // 0.7 g, 0.12 g
+        want = ORIENT_OF[axx > ayy ? (ax > 0 ? 0 : 1) : (ay > 0 ? 2 : 3)];
+    if (want < 0 || want == s->cur) {
+        s->count = 0;
+        return -1;
+    }
+    if (want != s->cand) {
+        s->cand = want;
+        s->count = 0;
+    }
+    if (++s->count < UI_ORIENT_HOLD) return -1;
+    s->count = 0;
+    s->cur = want;
+    return want;
+}
+
 uint32_t ui_hash_init(void)
 {
     return 2166136261u;

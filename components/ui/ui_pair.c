@@ -20,6 +20,7 @@ void herdr_ui_pairing(const char *hint)
 {
     if (!lvgl_port_lock(0)) return;
     if (hint && !cam) {
+        ui_leave_portrait();
         ui_sig_ok = false;
         ui_agents_close();
         lv_obj_clean(ui_body);

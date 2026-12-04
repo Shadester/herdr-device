@@ -33,9 +33,12 @@ extern const theme_t *ui_theme;
 #define F_MD (&lv_font_montserrat_14)
 #define F_LG (&lv_font_montserrat_16)
 
-#define SCR_W LCD_H_RES
-#define SCR_H LCD_V_RES
-#define HDR_H 44
+// Screen size follows the rotation (board_set_rotation); a rotation rebuilds the screen, so layouts read these
+// when they are built. Portrait is 320x480: the meters move to a second header row.
+#define SCR_W (lv_display_get_horizontal_resolution(NULL))
+#define SCR_H (lv_display_get_vertical_resolution(NULL))
+#define UI_PORTRAIT (SCR_W < SCR_H)
+#define HDR_H (UI_PORTRAIT ? 72 : 44)
 #define FOOT_H 22
 #define ACT_H 52
 
@@ -66,6 +69,9 @@ void ui_agents_close(void);                       // leave the agent's screen, h
 const char *ui_agents_state(void);                // watched id and key mode, for the change hash
 void ui_set_view_mode(bool on);
 void ui_agents_widgets_gone(void);                // the screen was cleaned: drop pointers into it
+
+// herdr_ui.c
+void ui_leave_portrait(void);  // the pairing screens are landscape only: turn the screen before showing one
 
 // ui_pair.c
 bool ui_pairing_active(void);

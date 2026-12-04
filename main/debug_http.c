@@ -16,6 +16,7 @@
 
 #include "app.h"
 #include "audio.h"
+#include "board.h"
 #include "camera_scan.h"
 #include "http_service.h"
 #include "ui.h"
@@ -86,6 +87,8 @@ static esp_err_t stats_get(httpd_req_t *r)
     int len = 0;
     wifi_ap_record_t ap;
     int rssi = esp_wifi_sta_get_ap_info(&ap) == ESP_OK ? ap.rssi : 0;
+    int16_t acc[3];  // raw, 16384 per g: hold the device in each orientation to check the rotation table
+    if (board_accel(acc)) len += snprintf(o + len, 3072 - len, "accel %d %d %d\n", acc[0], acc[1], acc[2]);
     len += snprintf(o + len, 3072 - len, "uptime_s %lld  reset_reason %d  rssi %d\n", esp_timer_get_time() / 1000000, (int)esp_reset_reason(), rssi);
     static const struct { const char *name; uint32_t caps; } regions[] = {
         {"internal", MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT}, {"dma", MALLOC_CAP_DMA}, {"psram", MALLOC_CAP_SPIRAM}};
@@ -126,13 +129,15 @@ static const char DEMO_VIEW[] =
     "[[\"  Whisking...  \",\"d29922\"],[\"(12s   1.8k tokens)\",\"8b949e\"]]"
     "]}";
 
-// GET /screen?t=<token>[&demo=1[&view=1][&theme=light|dark]]: the LCD as PPM. view=1 opens an agent's screen.
+// GET /screen?t=<token>[&rot=0..3][&demo=1[&view=1][&theme=light|dark]]: the LCD as PPM. view=1 opens an agent's screen;
+// rot turns the screen for 30 s (0 landscape, 1 portrait, 2 landscape turned over, 3 portrait turned over).
 static esp_err_t screen_get(httpd_req_t *r)
 {
     if (!http_service_auth(r)) return ESP_FAIL;
     char q[96] = "";
     httpd_req_get_url_query_str(r, q, sizeof(q));
-    char demo[4] = "";
+    char demo[4] = "", rot[4] = "";
+    if (httpd_query_key_value(q, "rot", rot, sizeof(rot)) == ESP_OK && rot[0] >= '0' && rot[0] <= '3') herdr_ui_demo_rotate(rot[0] - '0');
     if (httpd_query_key_value(q, "demo", demo, sizeof(demo)) == ESP_OK && demo[0] == '1') {
         herdr_ui_set_info("192.168.1.x  ota:xxxxxxxx");  // no real IP or token in a public image
         char theme[8] = "", view[4] = "", multi[4] = "", line[1536];  // &theme=light or dark (default dark); &view=1 opens an agent

@@ -23,12 +23,19 @@
 // Board bring-up (board.c): backlight, I2C, LCD reset, display, touch and the LVGL port.
 // Returns the I2C bus shared by expander, touch, PMU, IMU, RTC, codec and camera.
 #include <stdbool.h>
+#include <stdint.h>
 
 #include "driver/i2c_master.h"
 
 i2c_master_bus_handle_t board_init(void);
 void board_backlight(bool on);     // on/off at the current brightness
 void board_brightness(int pct);    // 1..100, applied now if the backlight is on
+
+// IMU (QMI8658) and screen rotation (board.c). Rotation 0 and 2 are landscape (0 is the USB-side-down base), 1 and 3
+// portrait; the touch follows. The caller rebuilds its layout (sizes come from lv_display_get_*_resolution).
+bool board_imu_init(void);             // false: no IMU found, board_accel then always fails
+bool board_accel(int16_t xyz[3]);      // raw, 16384 per g
+void board_set_rotation(int rot);      // 0..3 = LV_DISPLAY_ROTATION_0/90/180/270; LVGL lock held
 
 // AXP2101 power rails (board.c). Both need board_init first.
 int board_power_audio(void);          // ALDO1-4 on at 3.3 V; returns the rail register before, -1 on I2C failure

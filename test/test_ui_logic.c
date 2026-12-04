@@ -135,6 +135,32 @@ static void test_hash(void)
     assert(ui_hash_init() == 2166136261u && ui_hash(ui_hash_init(), "a") == 0xe40c292cu);  // FNV-1a("a")
 }
 
+static int orient_feed(ui_orient_t *o, int n, int x, int y, int z)
+{
+    int r = -1;
+    while (n--) {
+        int v = ui_orient_step(o, x, y, z);
+        if (v >= 0) r = v;
+    }
+    return r;
+}
+
+static void test_orient(void)
+{
+    ui_orient_t o = {0};
+    assert(orient_feed(&o, 2, 16000, 0, 0) == -1);       // two polls are not enough
+    assert(orient_feed(&o, 1, 16000, 0, 0) == 1);        // the third switches (+x down)
+    assert(orient_feed(&o, 5, 16000, 0, 0) == -1);       // already there
+    assert(orient_feed(&o, 3, 0, 0, 16384) == -1);       // flat keeps it
+    assert(orient_feed(&o, 3, -16000, 0, 0) == 3);       // -x down
+    assert(orient_feed(&o, 3, 0, 16000, 0) == 0);        // +y down is the base
+    assert(orient_feed(&o, 3, 0, -16000, 0) == 2);       // -y down: turned over
+    // near 45 degrees nothing moves; a flicker never reaches three in a row
+    assert(orient_feed(&o, 10, 11800, 11800, 0) == -1);
+    ui_orient_t f = {0};
+    for (int i = 0; i < 20; i++) assert(ui_orient_step(&f, i % 2 ? 16000 : 0, i % 2 ? 0 : 16000, 0) == -1);
+}
+
 int main(void)
 {
     test_status_and_level();
@@ -143,6 +169,7 @@ int main(void)
     test_chime();
     test_backlight();
     test_hash();
+    test_orient();
     puts("ui_logic: ok");
     return 0;
 }

@@ -23,6 +23,7 @@ void app_main(void)
     ESP_ERROR_CHECK(nvs);
 
     i2c_master_bus_handle_t i2c = board_init();
+    if (!board_imu_init()) ESP_LOGW(TAG, "no IMU: the screen will not auto-rotate");
     audio_init(i2c);
 
     static const scan_observer_t scan_obs = {

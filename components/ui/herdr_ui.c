@@ -138,11 +138,11 @@ static void set_meter(meter_t *m, int pct, const char *reset)
     lv_obj_set_style_bg_color(m->bar, lv_color_hex(c), LV_PART_INDICATOR);
 }
 
-static lv_obj_t *meter_bar(lv_obj_t *parent, int x)
+static lv_obj_t *meter_bar(lv_obj_t *parent, int x, int y)
 {
     lv_obj_t *b = lv_bar_create(parent);
     lv_obj_set_size(b, 120, 6);
-    lv_obj_align(b, LV_ALIGN_TOP_LEFT, x, 30);
+    lv_obj_align(b, LV_ALIGN_TOP_LEFT, x, y + 30);
     lv_obj_set_style_bg_color(b, lv_color_hex(COL_LINE), 0);
     lv_obj_set_style_bg_color(b, lv_color_hex(COL_GREEN), LV_PART_INDICATOR);
     lv_obj_set_style_radius(b, 3, 0);
@@ -150,11 +150,11 @@ static lv_obj_t *meter_bar(lv_obj_t *parent, int x)
     return b;
 }
 
-static void make_meter(meter_t *m, const char *name, int x)
+static void make_meter(meter_t *m, const char *name, int x, int y)
 {
     lv_obj_t *row = ui_plain(ui_scr);
     lv_obj_set_size(row, LV_SIZE_CONTENT, 24);  // grows with the reset text, no clipping
-    lv_obj_align(row, LV_ALIGN_TOP_LEFT, x, 3);
+    lv_obj_align(row, LV_ALIGN_TOP_LEFT, x, y + 3);
     lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_END);
     lv_obj_set_style_pad_column(row, 5, 0);
@@ -162,7 +162,7 @@ static void make_meter(meter_t *m, const char *name, int x)
     ui_sized_label(row, name, COL_DIM, F_SM);
     m->pct = ui_sized_label(row, "--", COL_DIM, F_LG);
     m->rst = ui_sized_label(row, "", COL_DIM, F_SM);
-    m->bar = meter_bar(ui_scr, x);
+    m->bar = meter_bar(ui_scr, x, y);
 }
 
 static void build_screen(void)
@@ -177,7 +177,8 @@ static void build_screen(void)
     lv_obj_set_style_bg_color(conn_dot, lv_color_hex(COL_RED), 0);
     lv_obj_align(conn_dot, LV_ALIGN_TOP_LEFT, 12, 17);
     conn_lbl = ui_sized_label(ui_scr, "starting", COL_DIM, F_MD);
-    lv_obj_set_width(conn_lbl, 118);  // the meters start at x=150: cut long texts, do not overlap them
+    // Landscape: the meters start at x=150, so cut long texts, do not overlap them. Portrait: the meters are on row two.
+    lv_obj_set_width(conn_lbl, UI_PORTRAIT ? SCR_W - 40 : 118);
     lv_label_set_long_mode(conn_lbl, LV_LABEL_LONG_DOT);
     lv_obj_align(conn_lbl, LV_ALIGN_TOP_LEFT, 28, 12);
     lv_obj_t *hit = lv_obj_create(ui_scr);  // long-press the status text to forget Wi-Fi / the Mac
@@ -201,8 +202,13 @@ static void build_screen(void)
     lv_obj_align(wait_pill, LV_ALIGN_BOTTOM_RIGHT, -6, -1);  // footer: the header row is full
     lv_obj_set_hidden(wait_pill, true);
 
-    make_meter(&m5, "5h", 150);
-    make_meter(&m7, "7d", 290);
+    if (UI_PORTRAIT) {
+        make_meter(&m5, "5h", 8, 36);
+        make_meter(&m7, "7d", SCR_W / 2 + 4, 36);
+    } else {
+        make_meter(&m5, "5h", 150, 0);
+        make_meter(&m7, "7d", 290, 0);
+    }
 
     alert_bar = lv_obj_create(ui_scr);  // pulses red while anything is waiting
     lv_obj_set_size(alert_bar, SCR_W, 4);
@@ -213,7 +219,8 @@ static void build_screen(void)
     lv_obj_set_hidden(alert_bar, true);
 
     info_lbl = ui_sized_label(ui_scr, "", COL_DIM, F_SM);
-    lv_obj_align(info_lbl, LV_ALIGN_BOTTOM_MID, 0, -4);
+    if (UI_PORTRAIT) lv_obj_align(info_lbl, LV_ALIGN_BOTTOM_LEFT, 8, -4);  // the wait pill is bottom right
+    else lv_obj_align(info_lbl, LV_ALIGN_BOTTOM_MID, 0, -4);
 
     ui_body = lv_obj_create(ui_scr);
     lv_obj_set_size(ui_body, SCR_W, SCR_H - HDR_H - FOOT_H);
@@ -237,19 +244,88 @@ static void build_screen(void)
     lv_obj_set_hidden(ui_actbar, true);
 }
 
+static void apply_usage(cJSON *usage)
+{
+    if (cJSON_IsObject(usage)) {
+        cJSON *h5 = cJSON_GetObjectItem(usage, "h5"), *d7 = cJSON_GetObjectItem(usage, "d7");
+        set_meter(&m5, h5 ? h5->valueint : -1, cJSON_GetStringValue(cJSON_GetObjectItem(usage, "h5_reset")));
+        set_meter(&m7, d7 ? d7->valueint : -1, cJSON_GetStringValue(cJSON_GetObjectItem(usage, "d7_reset")));
+    } else {
+        set_meter(&m5, -1, NULL);
+        set_meter(&m7, -1, NULL);
+    }
+}
+
+static int prev_waiting;  // waiting agents in the last line
+
+// Rebuild the whole screen (theme or rotation). redraw: also put the last bridge line back at once; a theme
+// change inside on_line leaves that to the line being handled.
+static void rebuild(bool redraw)
+{
+    ui_agents_widgets_gone();
+    forget_dlg = NULL;
+    lv_obj_clean(ui_scr);  // also stops the alert pulse (its target is deleted)
+    build_screen();
+    lv_label_set_text(conn_lbl, conn_text);
+    lv_obj_set_style_bg_color(conn_dot, lv_color_hex(!strcmp(conn_text, "live") ? COL_GREEN : COL_RED), 0);
+    lv_label_set_text(info_lbl, info_text);
+    ui_sig_ok = false;  // body re-renders with the new colours and size
+    if (!redraw) return;
+    apply_usage(ui_cur ? cJSON_GetObjectItem(ui_cur, "usage") : NULL);
+    set_waiting(prev_waiting);
+    if (ui_cur) {
+        ui_sig_ok = true;
+        ui_agents_render();
+    }
+}
+
 // Switch palette and rebuild the whole screen (only while not pairing: the camera preview lives in the body).
 static void set_theme(bool dark)
 {
     if (ui_pairing_active() || dark == (ui_theme == &T_DARK)) return;
     ui_theme = dark ? &T_DARK : &T_LIGHT;
     board_brightness(dark ? BRIGHT_DARK : BRIGHT_LIGHT);
-    ui_agents_widgets_gone();
-    lv_obj_clean(ui_scr);  // also stops the alert pulse (its target is deleted)
-    build_screen();
-    lv_label_set_text(conn_lbl, conn_text);
-    lv_obj_set_style_bg_color(conn_dot, lv_color_hex(!strcmp(conn_text, "live") ? COL_GREEN : COL_RED), 0);
-    lv_label_set_text(info_lbl, info_text);
-    ui_sig_ok = false;  // body re-renders with the new colours
+    rebuild(false);
+}
+
+// ---------- rotation ----------
+
+// The IMU turns the screen: landscape either way up, or portrait. Pairing stays landscape (the camera
+// preview does not turn), so it blocks changes and asks for landscape when it starts.
+static ui_orient_t orient;
+static uint32_t hold_until_ms;  // a demo rotation holds off the IMU until then
+static bool hold;
+
+static void rotate(int rot)  // LVGL lock held
+{
+    board_set_rotation(rot);
+    orient.cur = rot;
+    orient.count = 0;
+    rebuild(true);
+}
+
+void ui_leave_portrait(void)
+{
+    if (orient.cur & 1) rotate(0);
+}
+
+static void imu_timer(lv_timer_t *t)
+{
+    (void)t;
+    if (ui_pairing_active() || (hold && (int32_t)(hold_until_ms - lv_tick_get()) > 0)) return;
+    int16_t a[3];
+    if (!board_accel(a)) return;
+    int r = ui_orient_step(&orient, a[0], a[1], a[2]);
+    if (r >= 0) rotate(r);
+}
+
+void herdr_ui_demo_rotate(int rot)
+{
+    if (!lvgl_port_lock(0)) return;
+    hold = true;
+    hold_until_ms = lv_tick_get() + 30000;
+    if (rot != orient.cur) rotate(rot);
+    lvgl_port_unlock();
 }
 
 // ---------- bridge lines ----------
@@ -273,21 +349,13 @@ void herdr_ui_on_line(const char *json)
     int waiting, age_sum;
     ui_agents_line(agents, &waiting, &age_sum);
     set_waiting(waiting);
-    static int prev_waiting;
     if (waiting > prev_waiting) wake_until_ms = lv_tick_get() + WAKE_MS;
     prev_waiting = waiting;
     cJSON *asleep = cJSON_GetObjectItem(root, "asleep");
     mac_asleep = cJSON_IsBool(asleep) && cJSON_IsTrue(asleep);
     last_line_ms = lv_tick_get();
 
-    if (cJSON_IsObject(usage)) {
-        cJSON *h5 = cJSON_GetObjectItem(usage, "h5"), *d7 = cJSON_GetObjectItem(usage, "d7");
-        set_meter(&m5, h5 ? h5->valueint : -1, cJSON_GetStringValue(cJSON_GetObjectItem(usage, "h5_reset")));
-        set_meter(&m7, d7 ? d7->valueint : -1, cJSON_GetStringValue(cJSON_GetObjectItem(usage, "d7_reset")));
-    } else {
-        set_meter(&m5, -1, NULL);
-        set_meter(&m7, -1, NULL);
-    }
+    apply_usage(usage);
 
     ui_agents_keep_watch(agents, view);
 
@@ -350,6 +418,7 @@ void herdr_ui_start(const ui_hooks_t *hooks)
     ui_scr = lv_screen_active();
     last_line_ms = lv_tick_get();
     lv_timer_create(backlight_timer, 500, NULL);
+    lv_timer_create(imu_timer, 200, NULL);
     ui_widgets_init();
     build_screen();
     lvgl_port_unlock();

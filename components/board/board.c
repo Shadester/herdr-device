@@ -10,6 +10,7 @@
 #include "esp_lcd_panel_ops.h"
 #include "esp_lcd_st7796.h"
 #include "esp_lcd_touch_ft5x06.h"
+#include "esp_lcd_touch.h"
 #include "esp_lvgl_port.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -134,6 +135,67 @@ int board_power_audio(void)
     return e == ESP_OK ? before : -1;
 }
 
+// ---------- IMU (QMI8658) and rotation ----------
+
+static i2c_master_dev_handle_t imu;  // NULL when the chip does not answer: no auto-rotate, nothing else changes
+static esp_lcd_touch_handle_t touch_h;
+
+// QMI8658 registers (datasheet): 0x00 WHO_AM_I (0x05), 0x02 CTRL1 (bit6 address auto-increment), 0x03 CTRL2
+// accel full scale and rate, 0x08 CTRL7 (bit0 accel on), 0x35.. accel X/Y/Z, 16 bit little endian.
+static esp_err_t imu_write(uint8_t reg, uint8_t v)
+{
+    uint8_t out[2] = {reg, v};
+    return i2c_master_transmit(imu, out, 2, 100);
+}
+
+bool board_imu_init(void)
+{
+    static const uint8_t addrs[] = {0x6B, 0x6A};  // SA0 high or low
+    for (int i = 0; i < 2 && !imu; i++) {
+        i2c_device_config_t cfg = {.dev_addr_length = I2C_ADDR_BIT_LEN_7, .device_address = addrs[i], .scl_speed_hz = 100000};
+        i2c_master_dev_handle_t d;
+        if (i2c_master_bus_add_device(bus, &cfg, &d) != ESP_OK) continue;
+        uint8_t reg = 0x00, id = 0;
+        if (i2c_master_transmit_receive(d, &reg, 1, &id, 1, 100) == ESP_OK && id == 0x05) imu = d;
+        else i2c_master_bus_rm_device(d);
+    }
+    if (!imu) return false;
+    if (imu_write(0x02, 0x40) != ESP_OK || imu_write(0x03, 0x05) != ESP_OK || imu_write(0x08, 0x01) != ESP_OK) {  // +-2 g, ~125 Hz
+        i2c_master_bus_rm_device(imu);
+        imu = NULL;
+        return false;
+    }
+    return true;
+}
+
+// Raw accelerometer, 16384 per g. False when there is no IMU or the read fails.
+bool board_accel(int16_t xyz[3])
+{
+    if (!imu) return false;
+    uint8_t reg = 0x35, b[6];
+    if (i2c_master_transmit_receive(imu, &reg, 1, b, 6, 100) != ESP_OK) return false;
+    for (int i = 0; i < 3; i++) xyz[i] = (int16_t)(b[2 * i] | (b[2 * i + 1] << 8));
+    return true;
+}
+
+// Touch axes per rotation (the port turns the panel but not the touch). Rotations 90 and 270 follow the
+// panel's pattern and are checked on hardware.
+static const struct { bool swap, mx, my; } touch_rot[4] = {
+    {1, 0, 1},  // 0: landscape (the base setup)
+    {0, 1, 1},  // 90: portrait
+    {1, 1, 0},  // 180: landscape, turned over
+    {0, 0, 0},  // 270: portrait, turned over
+};
+
+void board_set_rotation(int rot)
+{
+    rot &= 3;
+    lv_display_set_rotation(lv_display_get_default(), (lv_display_rotation_t)rot);
+    esp_lcd_touch_set_swap_xy(touch_h, touch_rot[rot].swap);
+    esp_lcd_touch_set_mirror_x(touch_h, touch_rot[rot].mx);
+    esp_lcd_touch_set_mirror_y(touch_h, touch_rot[rot].my);
+}
+
 i2c_master_bus_handle_t board_init(void)
 {
     backlight_init();
@@ -199,6 +261,7 @@ i2c_master_bus_handle_t board_init(void)
     };
     esp_lcd_touch_handle_t touch = NULL;
     ESP_ERROR_CHECK(esp_lcd_touch_new_i2c_ft5x06(touch_io, &touch_cfg, &touch));
+    touch_h = touch;
 
     // LVGL
     lvgl_port_cfg_t lvgl_cfg = ESP_LVGL_PORT_INIT_CONFIG();

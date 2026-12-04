@@ -98,3 +98,7 @@ Two 3 MB app slots with rollback. A new image is marked valid only after Wi-Fi i
 ## Tests
 
 `test/run.sh`: the UI logic and the Wi-Fi QR parser in C (`test/test_ui_logic.c`, `test/test_wifi_qr.c`, built with ASan/UBSan on the host) and the bridge `--selftest` on both Pythons. Firmware, camera and UI drawing are checked on the device (`/screen?demo=1&theme=light|dark` renders canned data without a bridge).
+
+## Rotation
+
+`board` reads the QMI8658 accelerometer (`board_accel`) and turns the panel and the touch axes (`board_set_rotation`, 0 and 2 landscape, 1 and 3 portrait). `herdr_ui.c` polls it every 200 ms; `ui_orient_step` (host-tested) picks the orientation with hysteresis. A rotation rebuilds the whole screen, so sizes come from `SCR_W`/`SCR_H` (runtime). The pairing screens stay landscape: they block rotation, and starting one turns a portrait screen back. `/screen?rot=0..3` forces a rotation for 30 s, `/stats` shows the raw `accel` values.
