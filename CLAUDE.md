@@ -8,7 +8,7 @@ ESP-IDF + LVGL 9 app for the Waveshare ESP32-S3-Touch-LCD-3.5-C. Hardware notes 
 - `idf.py set-target esp32s3` (once), `idf.py build`
 - Flash and monitor: `idf.py -p /dev/cu.usbmodem1101 flash monitor`
 - Flash fails? Hold BOOT, tap RESET, or unplug USB for 5 s (a crash-looping image blocks esptool).
-- Never write flash (NVS reads/writes, OTA state) from the PSRAM-stack SSH task: use `herdr_flash_run`.
+- Never write flash (NVS reads/writes, OTA state) from the PSRAM-stack SSH task: use `flash_run` (`components/flash_task`).
 - Changed `sdkconfig.defaults`? Delete `sdkconfig` so it regenerates.
 - Managed components in `main/idf_component.yml`. Commit `dependencies.lock`.
 
@@ -18,7 +18,7 @@ ESP-IDF + LVGL 9 app for the Waveshare ESP32-S3-Touch-LCD-3.5-C. Hardware notes 
 
 Paired like a Heeler phone: the device SSHes to the Mac (Remote Login must be on), pinned to the Mac's Ed25519 host key, and runs `bridge/herdr_device.py` inline over the channel (embedded in firmware, base64 on the command line, run by `/usr/bin/python3`; nothing installed on the Mac). The bridge streams herdr agent state plus Claude 5h/7d limits (Heeler plugin's usage cache) as JSON lines; taps come back as `{"id","key"}` -> `herdr agent send-keys`.
 
-Firmware: `main/net.c` (Wi-Fi, run loop), `pair.c` (Heeler pairing code decode, enroll, NVS), `scan.c` (OV5640 + quirc), `ota.c`, `beep.c` (all in `main/`); UI in `components/ui/` (LVGL, no network or audio calls, wired by hooks in `main.c`); board bring-up in `components/board/`. Layers: `docs/architecture.md`.
+Firmware: `main/` is the app (`supervisor.c` runs Wi-Fi, pairing and the bridge session; `debug_http.c`; `main.c` wires the hooks). Everything else is a component in `components/`: `ui`, `board`, `audio`, `camera_scan`, `pairing`, `wifi`, `bridge_link`, `http_service`, `flash_task`. Layers and APIs: `docs/architecture.md`.
 
 First boot, no config:
 1. Wi-Fi: run `tools/wifi_qr.sh` on the Mac (asks for SSID and password, prints a QR; needs `brew install qrencode`) and show it to the camera. iOS can't make Wi-Fi QR codes itself.

@@ -1,0 +1,2 @@
+dependencies:
+  david-cermak/libssh: "^0.12"

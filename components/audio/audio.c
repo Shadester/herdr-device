@@ -12,8 +12,6 @@
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
-#include "herdr.h"
-#include "scan.h"
 
 static const char *TAG = "beep";
 #define RATE 48000
@@ -23,7 +21,7 @@ static esp_codec_dev_handle_t out_dev;
 static TaskHandle_t task;
 static char status[128] = "not started";
 
-const char *beep_status(void) { return status; }
+const char *audio_status(void) { return status; }
 
 // A struck-bell note mixed into out[]: fundamental plus two quiet partials, 4 ms attack, exponential decay.
 static void bell(int16_t *out, int total, int start, float hz, float amp, float decay_s)
@@ -62,9 +60,9 @@ static void beep_task(void *arg)
     }
 }
 
-void beep_init(i2c_master_bus_handle_t bus)
+void audio_init(i2c_master_bus_handle_t bus)
 {
-    int ldo = scan_audio_power();
+    int ldo = board_power_audio();
     snprintf(status, sizeof(status), "ldo0x90 was 0x%02x", ldo & 0xff);
 
     i2s_chan_handle_t tx = NULL, rx = NULL;
@@ -110,7 +108,7 @@ void beep_init(i2c_master_bus_handle_t bus)
     xTaskCreate(beep_task, "beep", 4096, NULL, 3, &task);
 }
 
-void beep_done(void)
+void audio_chime(void)
 {
     if (task) xTaskNotifyGive(task);
 }

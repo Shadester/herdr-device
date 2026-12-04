@@ -35,32 +35,44 @@ The line also acts as a heartbeat: if the device hears nothing for 6 s it drops 
 
 ## Firmware layers
 
+Each box is an ESP-IDF component in `components/` (except `main`), with its own `CMakeLists.txt`, public header and managed dependencies. Dependencies point down only; nothing in `components/` includes anything from `main/`.
+
 ```
-main/        app: wiring and the behaviour of the device
-  main.c       app_main: board, camera, audio, UI, then network; wires the UI hooks
-  net.c        Wi-Fi, the SSH run loop (ssh task, PSRAM stack), forget, OTA validation, herdr_flash_run
-  pair.c       Heeler pairing code decode, enrollment, NVS (Mac host key, device key)
-  scan.c       OV5640 camera and QR decode (quirc)
-  ota.c        HTTP server :8080: /ota /pair /screen /frame /beep /stats (token required)
-  beep.c       ES8311 audio and the chime
-  herdr.h      the app-level API between those files
-components/ui/      status panel UI; knows nothing about the network or audio
-  ui.h         public API and ui_hooks_t (send_key, forget, chime), set by main.c
-  herdr_ui.c   frame (header, usage meters, footer), theme, backlight rule, bridge line handling
-  ui_agents.c  agent list, one agent's screen (tail or option cards), action bar
-  ui_pair.c    pairing screen with the camera preview
-  ui_widgets.c, ui_common.h   palette-aware widgets, shared declarations (internal)
-  ui_logic.c   decisions without LVGL: waiting time, chime trigger, option parsing, backlight rule, hash
-components/board/   Waveshare ESP32-S3-Touch-LCD-3.5-C bring-up
-  board.h      pins and sizes, board_init, board_backlight, board_brightness
-  board.c      backlight (LEDC), I2C bus, LCD reset via expander, ST7796, FT6336, LVGL port
+ main/            the app: wiring and behaviour over time
+ +-----------------------------------------------------------------------------------------+
+ | main.c         app_main: starts things and wires the hooks below                         |
+ | supervisor.c   Wi-Fi -> pairing -> bridge session, forever; forget requests; OTA validation |
+ | debug_http.c   /screen /frame /pair /beep /stats (each reaches into a different module)   |
+ +-----------------------------------------------------------------------------------------+
+        |            |            |             |            |          |
+      ui          bridge_link   pairing       camera_scan   wifi     http_service   audio
+ panel UI       SSH session    decode +       OV5640 + QR   station  :8080, token,  ES8311
+ (LVGL)         to the bridge  enroll (libssh)               + NVS    /ota           chime
+        |            |            |             |            |          |            |
+        +------------+------------+------+------+------------+----------+------------+
+                                          |
+                                     flash_task    board
+                         flash writes off PSRAM    pins, display, touch, backlight, I2C,
+                         stacks (NVS, OTA state)   AXP2101 power rails, camera pins
 ```
 
-Dependencies point down: main uses ui and board; ui uses board; board uses only drivers. The UI reaches the network and speaker only through the hooks main.c passes to `herdr_ui_start`, so it can be changed or tested without them. Each component declares its managed dependencies in its own `idf_component.yml`.
+| Component | Public API | Job |
+|---|---|---|
+| `board` | `board_init`, `board_backlight`, `board_brightness`, `board_power_*`, pins | Waveshare ESP32-S3-Touch-LCD-3.5-C bring-up |
+| `flash_task` | `flash_run` | Run flash work on an internal-stack task (NVS, OTA state) |
+| `ui` | `herdr_ui_*`, `ui_hooks_t` | Status panel. Calls out only through the hooks |
+| `audio` | `audio_init`, `audio_chime`, `audio_status` | Speaker chime |
+| `camera_scan` | `scan_code`, `scan_inject`, `scan_set_observer` | Camera and QR decode. Preview and aiming hints go to an observer |
+| `pairing` | `pair_decode`, `pair_enroll`, `pair_connect`, `pair_load`, `pair_clear` | Heeler pairing code, enrollment, the saved Mac (host key pin, device key) |
+| `wifi` | `wifi_start`, `wifi_load/apply/save/forget`, `wifi_wait_up`, `wifi_qr_parse` | Wi-Fi station with saved credentials |
+| `bridge_link` | `link_init`, `link_run`, `link_send_key` | One SSH exec channel running the bridge; lines out, taps in. Embeds the bridge script |
+| `http_service` | `http_service_start/add/auth/mark_valid` | HTTP server with token auth, `POST /ota`, endpoint registration |
+
+The UI's outward calls (send a key, forget the Mac, chime) are hooks that `main.c` fills in; the camera scanner's preview sink is an observer; the bridge link reports lines and status through hooks. So the UI can be changed or tested without the network or speaker, and the network code never includes the UI. Pure logic is separated so it runs on the host: `ui_logic.c` (waiting time, chime trigger, option parsing, backlight rule, change hash) and `wifi_qr.c` (Wi-Fi QR parsing).
 
 ## Lifecycle
 
-1. **Boot**: hardware init, LVGL, UI. If there is no Wi-Fi in NVS, the camera scans a Wi-Fi QR (`tools/wifi_qr.sh`).
+1. **Boot** (`main.c`): storage, board, audio, UI, then the supervisor. If there is no Wi-Fi in NVS, the camera scans a Wi-Fi QR (`tools/wifi_qr.sh`).
 2. **Pairing**: with Wi-Fi up and no Mac stored, the device waits for a Heeler pairing code (scanned, or pasted with `tools/pair.sh`). It generates an Ed25519 device key, enrolls it in `~/.ssh/authorized_keys`, and pins the Mac's host key.
 3. **Run**: the `ssh` task connects, starts the bridge and feeds each line to `herdr_ui_on_line`, which updates the screen. Taps are queued and written back. On disconnect it retries.
 4. **Forget**: long-press the status text (top left) and choose pairing only, or Wi-Fi and pairing.
@@ -83,4 +95,4 @@ Two 3 MB app slots with rollback. A new image is marked valid only after Wi-Fi i
 
 ## Tests
 
-`test/run.sh`: the UI logic in C (`test/test_ui_logic.c`, against `components/ui/ui_logic.c`, built with ASan/UBSan on the host) and the bridge `--selftest` on both Pythons. Firmware, camera and UI drawing are checked on the device (`/screen?demo=1&theme=light|dark` renders canned data without a bridge).
+`test/run.sh`: the UI logic and the Wi-Fi QR parser in C (`test/test_ui_logic.c`, `test/test_wifi_qr.c`, built with ASan/UBSan on the host) and the bridge `--selftest` on both Pythons. Firmware, camera and UI drawing are checked on the device (`/screen?demo=1&theme=light|dark` renders canned data without a bridge).

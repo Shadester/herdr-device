@@ -85,6 +85,55 @@ static void lcd_reset(i2c_master_bus_handle_t bus)
     vTaskDelay(pdMS_TO_TICKS(200));
 }
 
+#define AXP2101_ADDR 0x34
+static i2c_master_bus_handle_t bus;  // kept for the power rails
+
+// AXP2101 registers (datasheet): 0x90 LDO on/off (bit4 BLDO1, bit5 BLDO2), 0x96/0x97 BLDO1/2
+// voltage (0.5 V + 0.1 V * n), 0x15 VBUS voltage limit, 0x16 VBUS current limit.
+static esp_err_t axp_update(i2c_master_dev_handle_t d, uint8_t reg, uint8_t mask, uint8_t val)
+{
+    uint8_t v;
+    esp_err_t e = i2c_master_transmit_receive(d, &reg, 1, &v, 1, 100);
+    if (e != ESP_OK) return e;
+    uint8_t out[2] = {reg, (uint8_t)((v & ~mask) | (val & mask))};
+    return i2c_master_transmit(d, out, 2, 100);
+}
+
+int board_power_camera(bool on)
+{
+    i2c_master_dev_handle_t d;
+    i2c_device_config_t cfg = {.dev_addr_length = I2C_ADDR_BIT_LEN_7, .device_address = AXP2101_ADDR, .scl_speed_hz = 100000};
+    esp_err_t e = i2c_master_bus_add_device(bus, &cfg, &d);
+    if (e != ESP_OK) return e;
+    if (on) {
+        e = axp_update(d, 0x15, 0x0f, 6);                    // VBUS min 4.36 V
+        if (e == ESP_OK) e = axp_update(d, 0x16, 0x07, 4);   // 1500 mA
+        if (e == ESP_OK) e = axp_update(d, 0x96, 0x1f, 10);  // BLDO1 1.5 V
+        if (e == ESP_OK) e = axp_update(d, 0x97, 0x1f, 23);  // BLDO2 2.8 V
+        if (e == ESP_OK) e = axp_update(d, 0x90, 0x30, 0x30);
+    } else {
+        e = axp_update(d, 0x90, 0x30, 0);
+    }
+    i2c_master_bus_rm_device(d);
+    return e;
+}
+
+// Waveshare's examples switch ALDO1-4 on at 3.3 V (audio codec / amplifier rails, and more). Returns the
+// on/off register before the change, or -1 on I2C failure.
+int board_power_audio(void)
+{
+    i2c_master_dev_handle_t d;
+    i2c_device_config_t cfg = {.dev_addr_length = I2C_ADDR_BIT_LEN_7, .device_address = AXP2101_ADDR, .scl_speed_hz = 100000};
+    if (i2c_master_bus_add_device(bus, &cfg, &d) != ESP_OK) return -1;
+    uint8_t reg = 0x90, before = 0xff;
+    i2c_master_transmit_receive(d, &reg, 1, &before, 1, 100);
+    esp_err_t e = ESP_OK;
+    for (uint8_t r = 0x92; r <= 0x95 && e == ESP_OK; r++) e = axp_update(d, r, 0x1f, 28);  // ALDO1-4: 3.3 V
+    if (e == ESP_OK) e = axp_update(d, 0x90, 0x0f, 0x0f);
+    i2c_master_bus_rm_device(d);
+    return e == ESP_OK ? before : -1;
+}
+
 i2c_master_bus_handle_t board_init(void)
 {
     backlight_init();
@@ -100,6 +149,7 @@ i2c_master_bus_handle_t board_init(void)
         .flags.enable_internal_pullup = true,
     };
     ESP_ERROR_CHECK(i2c_new_master_bus(&i2c_cfg, &i2c));
+    bus = i2c;
     lcd_reset(i2c);
 
     // SPI bus + panel

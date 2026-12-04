@@ -1,5 +1,5 @@
 // Camera QR scanner for the Heeler pairing code. OV5640 grayscale -> quirc.
-#include "scan.h"
+#include "camera_scan.h"
 
 #include <stdatomic.h>
 #include <string.h>
@@ -14,12 +14,10 @@
 #include "freertos/task.h"
 #include "quirc.h"
 
-#include "herdr.h"
-#include "ui.h"
+#include "board.h"
 
 static const char *TAG = "scan";
 
-#define AXP2101_ADDR 0x34
 // XGA (4:3, 2x2-binned on the sensor): SXGA reads the whole 5 MP array and scales it down, which
 // takes ~0.5 s per frame; XGA halves the readout (about twice the frame rate, less noise) and
 // matches the 160x120 preview exactly. The herdr pairing QR is dense (~90 modules), so fill the frame.
@@ -29,7 +27,12 @@ static const char *TAG = "scan";
 #define QW (W / 2)
 #define QH (H / 2)
 
-static i2c_master_bus_handle_t bus;
+static scan_observer_t obs;
+
+void scan_set_observer(const scan_observer_t *o)
+{
+    obs = *o;
+}
 
 // The decoder works on a private copy of the newest frame while the camera loop keeps the preview
 // running at sensor speed. The copy doubles as the frame served at /frame (offline tuning).
@@ -61,66 +64,15 @@ const uint8_t *scan_debug_frame(int *w, int *h)
     return D.work;
 }
 
-void scan_init(i2c_master_bus_handle_t b)
-{
-    bus = b;
-}
-
-// AXP2101 registers (datasheet): 0x90 LDO on/off (bit4 BLDO1, bit5 BLDO2), 0x96/0x97 BLDO1/2
-// voltage (0.5 V + 0.1 V * n), 0x15 VBUS voltage limit, 0x16 VBUS current limit.
-static esp_err_t axp_update(i2c_master_dev_handle_t d, uint8_t reg, uint8_t mask, uint8_t val)
-{
-    uint8_t v;
-    esp_err_t e = i2c_master_transmit_receive(d, &reg, 1, &v, 1, 100);
-    if (e != ESP_OK) return e;
-    uint8_t out[2] = {reg, (uint8_t)((v & ~mask) | (val & mask))};
-    return i2c_master_transmit(d, out, 2, 100);
-}
-
-static esp_err_t camera_power(bool on)
-{
-    i2c_master_dev_handle_t d;
-    i2c_device_config_t cfg = {.dev_addr_length = I2C_ADDR_BIT_LEN_7, .device_address = AXP2101_ADDR, .scl_speed_hz = 100000};
-    esp_err_t e = i2c_master_bus_add_device(bus, &cfg, &d);
-    if (e != ESP_OK) return e;
-    if (on) {
-        e = axp_update(d, 0x15, 0x0f, 6);                    // VBUS min 4.36 V
-        if (e == ESP_OK) e = axp_update(d, 0x16, 0x07, 4);   // 1500 mA
-        if (e == ESP_OK) e = axp_update(d, 0x96, 0x1f, 10);  // BLDO1 1.5 V
-        if (e == ESP_OK) e = axp_update(d, 0x97, 0x1f, 23);  // BLDO2 2.8 V
-        if (e == ESP_OK) e = axp_update(d, 0x90, 0x30, 0x30);
-    } else {
-        e = axp_update(d, 0x90, 0x30, 0);
-    }
-    i2c_master_bus_rm_device(d);
-    return e;
-}
-
-// Waveshare's examples switch ALDO1-4 on at 3.3 V (audio codec / amplifier rails, and more). Returns the
-// on/off register before the change, or -1 on I2C failure.
-int scan_audio_power(void)
-{
-    i2c_master_dev_handle_t d;
-    i2c_device_config_t cfg = {.dev_addr_length = I2C_ADDR_BIT_LEN_7, .device_address = AXP2101_ADDR, .scl_speed_hz = 100000};
-    if (i2c_master_bus_add_device(bus, &cfg, &d) != ESP_OK) return -1;
-    uint8_t reg = 0x90, before = 0xff;
-    i2c_master_transmit_receive(d, &reg, 1, &before, 1, 100);
-    esp_err_t e = ESP_OK;
-    for (uint8_t r = 0x92; r <= 0x95 && e == ESP_OK; r++) e = axp_update(d, r, 0x1f, 28);  // ALDO1-4: 3.3 V
-    if (e == ESP_OK) e = axp_update(d, 0x90, 0x0f, 0x0f);
-    i2c_master_bus_rm_device(d);
-    return e == ESP_OK ? before : -1;
-}
-
 static camera_config_t cam_cfg(void)
 {
     camera_config_t c = {
-        .pin_pwdn = -1, .pin_reset = -1, .pin_xclk = 38,
+        .pin_pwdn = -1, .pin_reset = -1, .pin_xclk = CAM_XCLK,
         .pin_sccb_sda = -1, .pin_sccb_scl = -1,  // reuse the shared I2C bus
         .sccb_i2c_port = I2C_NUM_0,
-        .pin_d0 = 45, .pin_d1 = 47, .pin_d2 = 48, .pin_d3 = 46,
-        .pin_d4 = 42, .pin_d5 = 40, .pin_d6 = 39, .pin_d7 = 21,
-        .pin_vsync = 17, .pin_href = 18, .pin_pclk = 41,
+        .pin_d0 = CAM_D0, .pin_d1 = CAM_D1, .pin_d2 = CAM_D2, .pin_d3 = CAM_D3,
+        .pin_d4 = CAM_D4, .pin_d5 = CAM_D5, .pin_d6 = CAM_D6, .pin_d7 = CAM_D7,
+        .pin_vsync = CAM_VSYNC, .pin_href = CAM_HREF, .pin_pclk = CAM_PCLK,
         .xclk_freq_hz = 20000000,
         .ledc_timer = LEDC_TIMER_1, .ledc_channel = LEDC_CHANNEL_1,  // backlight uses timer/channel 0
         .pixel_format = PIXFORMAT_GRAYSCALE,
@@ -310,7 +262,7 @@ bool scan_code(char *out, size_t cap)
     if (!D.work || !D.q || !D.qf || !D.data || !D.go || !D.done || !preview || quirc_resize(D.q, QW, QH) < 0 ||
         quirc_resize(D.qf, W, H) < 0)
         goto out;
-    if (camera_power(true) != ESP_OK) {
+    if (board_power_camera(true) != ESP_OK) {
         ESP_LOGE(TAG, "camera power failed");
         goto out;
     }
@@ -319,7 +271,7 @@ bool scan_code(char *out, size_t cap)
     esp_err_t e = esp_camera_init(&cfg);
     if (e != ESP_OK) {
         ESP_LOGE(TAG, "camera init: %s", esp_err_to_name(e));
-        camera_power(false);
+        board_power_camera(false);
         goto out;
     }
     // The OV5640 here is mounted mirrored: fix it in the sensor so preview and QR read correctly.
@@ -365,8 +317,8 @@ bool scan_code(char *out, size_t cap)
             seen_t s = D.seen;
             if (s.grid && now - s.at < pdMS_TO_TICKS(1500))
                 for (int k = 0; k < 4; k++) pv_line(preview, s.x[k] * 160 / W, s.y[k] * 120 / H, s.x[(k + 1) % 4] * 160 / W, s.y[(k + 1) % 4] * 120 / H);
-            herdr_ui_preview(preview, 160, 120);
-            if (frames++ % 3 == 0) herdr_ui_scan_status(aim_hint(hint, sizeof(hint)));
+            if (obs.preview) obs.preview(preview, 160, 120);
+            if (frames++ % 3 == 0 && obs.status) obs.status(aim_hint(hint, sizeof(hint)));
         }
         esp_camera_fb_return(fb);
         vTaskDelay(1);
@@ -377,7 +329,7 @@ bool scan_code(char *out, size_t cap)
     xSemaphoreTake(D.done, portMAX_DELAY);
     vTaskDeleteWithCaps(D.task);
     esp_camera_deinit();
-    camera_power(false);
+    board_power_camera(false);
 out:
     D.out = NULL;
     uint8_t *work = D.work;  // /frame may still be reading it for a moment: debug endpoint, harmless garbage at worst

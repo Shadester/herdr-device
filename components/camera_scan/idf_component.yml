@@ -1,0 +1,3 @@
+dependencies:
+  espressif/quirc: "*"
+  espressif/esp32-camera: "^2"

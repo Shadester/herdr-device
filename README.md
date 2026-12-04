@@ -68,10 +68,9 @@ Debug endpoints on the same port (token required): `GET /screen?t=<token>` retur
 ## Layout
 
 - `bridge/herdr_device.py`: the Mac-side bridge (`--selftest` to check it)
-- `main/`: the app: `net.c` (Wi-Fi, SSH run loop), `pair.c`, `scan.c`, `ota.c`, `beep.c`, `main.c`
-- `components/ui/`: the status panel UI (`herdr_ui.c`, `ui_agents.c`, `ui_pair.c`) and `ui_logic.c`, tested on the host
-- `components/board/`: Waveshare board bring-up (display, touch, backlight, I2C)
-- `test/run.sh`: host tests (C logic with sanitizers, bridge selftest on both Pythons)
+- `main/`: the app: `main.c` (wiring), `supervisor.c` (Wi-Fi, pairing, bridge session), `debug_http.c`
+- `components/`: `ui`, `board`, `audio`, `camera_scan`, `pairing`, `wifi`, `bridge_link`, `http_service`, `flash_task` (layers and APIs: `docs/architecture.md`)
+- `test/run.sh`: host tests (UI logic and Wi-Fi QR parser in C with sanitizers, bridge selftest on both Pythons)
 - `tools/`: `wifi_qr.sh`, `pair.sh`, `ota.sh`
 - `docs/screenshot.png`, `docs/screenshot-light.png`: made with `/screen?t=<token>&demo=1` (canned data, masked IP and token), converted to PNG
 - `docs/architecture.md`: how it works (bridge, firmware, UI, lifecycle, memory)

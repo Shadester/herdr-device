@@ -31,3 +31,21 @@
 i2c_master_bus_handle_t board_init(void);
 void board_backlight(bool on);     // on/off at the current brightness
 void board_brightness(int pct);    // 1..100, applied now if the backlight is on
+
+// AXP2101 power rails (board.c). Both need board_init first.
+int board_power_audio(void);          // ALDO1-4 on at 3.3 V; returns the rail register before, -1 on I2C failure
+int board_power_camera(bool on);      // BLDO1/2 and the VBUS limits for the OV5640; returns 0 or an esp_err_t
+
+// Camera (OV5640), parallel DVP; SCCB shares the I2C bus above.
+#define CAM_XCLK 38
+#define CAM_D0 45
+#define CAM_D1 47
+#define CAM_D2 48
+#define CAM_D3 46
+#define CAM_D4 42
+#define CAM_D5 40
+#define CAM_D6 39
+#define CAM_D7 21
+#define CAM_VSYNC 17
+#define CAM_HREF 18
+#define CAM_PCLK 41

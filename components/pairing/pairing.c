@@ -1,5 +1,5 @@
 // Heeler pairing (see the Heeler plugin: envelope.js, pair-accept.js).
-#include "pair.h"
+#include "pairing.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -12,14 +12,14 @@
 #include "esp_log.h"
 #include "mbedtls/base64.h"
 #include "mbedtls/sha512.h"
-#include "herdr.h"
+#include "flash_task.h"
 #include "nvs.h"
 
 static const char *TAG = "pair";
 
 // libssh's port header maps NI_NUMERICHOST to AI_NUMERICHOST, which Espressif's getnameinfo
 // (sock_utils) rejects as a bad flag. libssh only ever asks for numeric output: wrap it
-// (link flag --wrap=getnameinfo in CMakeLists.txt) and pass the right flags.
+// (link flag --wrap=getnameinfo in this component's CMakeLists.txt) and pass the right flags.
 int __real_getnameinfo(const struct sockaddr *, socklen_t, char *, socklen_t, char *, socklen_t, int);
 int __wrap_getnameinfo(const struct sockaddr *a, socklen_t al, char *h, socklen_t hl, char *sv, socklen_t sl, int flags)
 {
@@ -264,7 +264,7 @@ ssh_session pair_connect(const pair_cfg_t *cfg, ssh_key key, char *err, size_t e
 
 // ---------- enroll ----------
 
-// NVS writes run via herdr_flash_run: this task's stack may be in PSRAM.
+// NVS writes run via flash_run: this task's stack may be in PSRAM.
 struct save_ctx {
     const pair_cfg_t *cfg;
     bool *ok;
@@ -329,7 +329,7 @@ bool pair_enroll(const pair_code_t *code, pair_cfg_t *saved, char *err, size_t e
         strcpy(saved->key, priv);
         bool saved_ok = false;
         struct save_ctx ctx = {saved, &saved_ok};
-        herdr_flash_run(save_cfg_cb, &ctx);
+        flash_run(save_cfg_cb, &ctx);
         ok = saved_ok;
         if (!ok) snprintf(err, errlen, "cannot save");
     }
@@ -350,7 +350,7 @@ typedef struct {
     bool ok;
 } load_t;
 
-// NVS reads use the flash API: run on an internal-stack task (see herdr_flash_run).
+// NVS reads use the flash API: run on an internal-stack task (see flash_run).
 static void load_cb(void *arg)
 {
     load_t *l = arg;
@@ -365,7 +365,7 @@ static void load_cb(void *arg)
 bool pair_load(pair_cfg_t *cfg)
 {
     load_t l = {cfg, false};
-    herdr_flash_run(load_cb, &l);
+    flash_run(load_cb, &l);
     return l.ok;
 }
 
@@ -381,5 +381,5 @@ static void clear_cb(void *arg)
 
 void pair_clear(void)
 {
-    herdr_flash_run(clear_cb, NULL);
+    flash_run(clear_cb, NULL);
 }

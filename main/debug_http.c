@@ -1,94 +1,31 @@
-// LAN firmware push: POST /ota (port 8080) with header "X-Token: <token>" and the app .bin
-// as the body. The token is random per device, kept in NVS and shown on the screen footer,
-// so only someone looking at the device can update it. See tools/ota.sh.
+// Debug and maintenance endpoints (all need the device token, see http_service.h). They sit in the app
+// because each one reaches into a different module:
+//   GET /screen[?demo=1&theme=light|dark]  the LCD as PPM (demo = canned data, masked footer)
+//   GET /frame   last camera frame (PGM)   POST /pair  a pairing code, instead of scanning its QR
+//   GET /beep    play the chime            GET /stats  heap, PSRAM and task stack headroom
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
-#include "esp_http_server.h"
-#include "esp_log.h"
-#include "esp_ota_ops.h"
-#include "esp_random.h"
-#include "esp_system.h"
-#include "freertos/FreeRTOS.h"
-#include "freertos/task.h"
-#include "nvs.h"
-
 #include "esp_heap_caps.h"
+#include "esp_system.h"
 #include "esp_timer.h"
 #include "esp_wifi.h"
-#include "herdr.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+
+#include "app.h"
+#include "audio.h"
+#include "camera_scan.h"
+#include "http_service.h"
 #include "ui.h"
-#include "scan.h"
 
-static const char *TAG = "ota";
-static char token[17];
-static char info_text[64];  // footer text (IP + token), restored after a demo screenshot
-static httpd_handle_t server;
-
-static void load_token(void)
-{
-    nvs_handle_t h;
-    if (nvs_open("herdr", NVS_READWRITE, &h)) return;
-    size_t n = sizeof(token);
-    if (nvs_get_str(h, "otatok", token, &n) != ESP_OK) {
-        snprintf(token, sizeof(token), "%08lx", (unsigned long)esp_random());
-        nvs_set_str(h, "otatok", token);
-        nvs_commit(h);
-    }
-    nvs_close(h);
-}
-
-static esp_err_t ota_post(httpd_req_t *r)
-{
-    char hdr[24] = "";
-    if (httpd_req_get_hdr_value_str(r, "X-Token", hdr, sizeof(hdr)) != ESP_OK || strcmp(hdr, token)) {
-        httpd_resp_send_err(r, HTTPD_401_UNAUTHORIZED, "bad token");
-        return ESP_FAIL;
-    }
-    const esp_partition_t *part = esp_ota_get_next_update_partition(NULL);
-    if (!part || r->content_len == 0 || r->content_len > part->size) {
-        httpd_resp_send_err(r, HTTPD_400_BAD_REQUEST, "bad length");
-        return ESP_FAIL;
-    }
-    esp_ota_handle_t h;
-    if (esp_ota_begin(part, r->content_len, &h) != ESP_OK) {
-        httpd_resp_send_err(r, HTTPD_500_INTERNAL_SERVER_ERROR, "ota begin");
-        return ESP_FAIL;
-    }
-    herdr_ui_set_conn("updating firmware");
-    char *buf = malloc(4096);
-    size_t left = r->content_len;
-    bool ok = buf != NULL;
-    while (ok && left) {
-        int n = httpd_req_recv(r, buf, left < 4096 ? left : 4096);
-        if (n == HTTPD_SOCK_ERR_TIMEOUT) continue;
-        if (n <= 0 || esp_ota_write(h, buf, n) != ESP_OK) ok = false;
-        else left -= n;
-    }
-    free(buf);
-    if (!ok || esp_ota_end(h) != ESP_OK || esp_ota_set_boot_partition(part) != ESP_OK) {
-        if (!ok) esp_ota_abort(h);
-        ESP_LOGE(TAG, "update failed");
-        herdr_ui_set_conn("update failed");
-        httpd_resp_send_err(r, HTTPD_500_INTERNAL_SERVER_ERROR, "update failed");
-        return ESP_FAIL;
-    }
-    httpd_resp_sendstr(r, "ok, rebooting\n");
-    vTaskDelay(pdMS_TO_TICKS(500));
-    esp_restart();
-    return ESP_OK;
-}
+static char footer[64];  // real footer (IP + token), restored after a demo screenshot
 
 // GET /frame?t=<token>: last camera frame as PGM, for tuning the QR decoder offline.
 static esp_err_t frame_get(httpd_req_t *r)
 {
-    char q[48] = "";
-    char t[24] = "";
-    httpd_req_get_url_query_str(r, q, sizeof(q));
-    if (httpd_query_key_value(q, "t", t, sizeof(t)) != ESP_OK || strcmp(t, token)) {
-        httpd_resp_send_err(r, HTTPD_401_UNAUTHORIZED, "bad token");
-        return ESP_FAIL;
-    }
+    if (!http_service_auth(r)) return ESP_FAIL;
     int w, h;
     const uint8_t *f = scan_debug_frame(&w, &h);
     if (!f) {
@@ -106,11 +43,8 @@ static esp_err_t frame_get(httpd_req_t *r)
 // POST /pair (X-Token): body is the heeler.pair code text; stands in for scanning its dense QR.
 static esp_err_t pair_post(httpd_req_t *r)
 {
-    char hdr[24] = "", code[1024];
-    if (httpd_req_get_hdr_value_str(r, "X-Token", hdr, sizeof(hdr)) != ESP_OK || strcmp(hdr, token)) {
-        httpd_resp_send_err(r, HTTPD_401_UNAUTHORIZED, "bad token");
-        return ESP_FAIL;
-    }
+    if (!http_service_auth(r)) return ESP_FAIL;
+    char code[1024];
     int n = r->content_len < (int)sizeof(code) - 1 ? r->content_len : (int)sizeof(code) - 1;
     for (int got = 0; got < n;) {
         int k = httpd_req_recv(r, code + got, n - got);
@@ -129,26 +63,16 @@ static esp_err_t pair_post(httpd_req_t *r)
 // GET /beep?t=<token>: play the chime (speaker check).
 static esp_err_t beep_get(httpd_req_t *r)
 {
-    char q[48] = "", t[24] = "";
-    httpd_req_get_url_query_str(r, q, sizeof(q));
-    if (httpd_query_key_value(q, "t", t, sizeof(t)) != ESP_OK || strcmp(t, token)) {
-        httpd_resp_send_err(r, HTTPD_401_UNAUTHORIZED, "bad token");
-        return ESP_FAIL;
-    }
-    beep_done();
+    if (!http_service_auth(r)) return ESP_FAIL;
+    audio_chime();
     vTaskDelay(pdMS_TO_TICKS(1200));
-    return httpd_resp_sendstr(r, beep_status());
+    return httpd_resp_sendstr(r, audio_status());
 }
 
 // GET /stats?t=<token>: heap, PSRAM and per-task stack headroom, as plain text (memory review).
 static esp_err_t stats_get(httpd_req_t *r)
 {
-    char q[48] = "", t[24] = "";
-    httpd_req_get_url_query_str(r, q, sizeof(q));
-    if (httpd_query_key_value(q, "t", t, sizeof(t)) != ESP_OK || strcmp(t, token)) {
-        httpd_resp_send_err(r, HTTPD_401_UNAUTHORIZED, "bad token");
-        return ESP_FAIL;
-    }
+    if (!http_service_auth(r)) return ESP_FAIL;
     UBaseType_t n = uxTaskGetNumberOfTasks();
     TaskStatus_t *ts = malloc(n * sizeof(TaskStatus_t));
     char *o = malloc(3072);
@@ -193,12 +117,9 @@ static const char DEMO_FMT[] =
 // GET /screen?t=<token>[&demo=1]: the LCD as PPM.
 static esp_err_t screen_get(httpd_req_t *r)
 {
-    char q[80] = "", t[24] = "";
+    if (!http_service_auth(r)) return ESP_FAIL;
+    char q[96] = "";
     httpd_req_get_url_query_str(r, q, sizeof(q));
-    if (httpd_query_key_value(q, "t", t, sizeof(t)) != ESP_OK || strcmp(t, token)) {
-        httpd_resp_send_err(r, HTTPD_401_UNAUTHORIZED, "bad token");
-        return ESP_FAIL;
-    }
     char demo[4] = "";
     if (httpd_query_key_value(q, "demo", demo, sizeof(demo)) == ESP_OK && demo[0] == '1') {
         herdr_ui_set_info("192.168.1.x  ota:xxxxxxxx");  // no real IP or token in a public image
@@ -210,7 +131,7 @@ static esp_err_t screen_get(httpd_req_t *r)
     }
     int w, h;
     uint16_t *b = herdr_ui_screenshot(&w, &h);
-    if (demo[0] == '1') herdr_ui_set_info(info_text);
+    if (demo[0] == '1') herdr_ui_set_info(footer);
     if (!b) {
         httpd_resp_send_err(r, HTTPD_500_INTERNAL_SERVER_ERROR, "snapshot failed");
         return ESP_FAIL;
@@ -233,27 +154,16 @@ static esp_err_t screen_get(httpd_req_t *r)
     return httpd_resp_send_chunk(r, NULL, 0);
 }
 
-void herdr_ota_start(const char *ip)
+
+void debug_http_register(const char *footer_text)
 {
-    load_token();
-    snprintf(info_text, sizeof(info_text), "%s  ota:%s", ip, token);
-    herdr_ui_set_info(info_text);
-    if (server) return;
-    httpd_config_t cfg = HTTPD_DEFAULT_CONFIG();
-    cfg.server_port = 8080;
-    cfg.stack_size = 12288;  // /screen renders the LVGL snapshot in this task: 8 KB left 1 KB free
-    cfg.recv_wait_timeout = 15;
-    if (httpd_start(&server, &cfg) != ESP_OK) return;
-    httpd_uri_t uri = {.uri = "/ota", .method = HTTP_POST, .handler = ota_post};
-    httpd_register_uri_handler(server, &uri);
-    httpd_uri_t fr = {.uri = "/frame", .method = HTTP_GET, .handler = frame_get};
-    httpd_register_uri_handler(server, &fr);
-    httpd_uri_t pr = {.uri = "/pair", .method = HTTP_POST, .handler = pair_post};
-    httpd_register_uri_handler(server, &pr);
-    httpd_uri_t bp = {.uri = "/beep", .method = HTTP_GET, .handler = beep_get};
-    httpd_register_uri_handler(server, &bp);
-    httpd_uri_t st = {.uri = "/stats", .method = HTTP_GET, .handler = stats_get};
-    httpd_register_uri_handler(server, &st);
-    httpd_uri_t sc = {.uri = "/screen", .method = HTTP_GET, .handler = screen_get};
-    httpd_register_uri_handler(server, &sc);
+    static bool done;
+    snprintf(footer, sizeof(footer), "%s", footer_text);
+    if (done) return;
+    done = true;
+    http_service_add("/frame", HTTP_GET, frame_get);
+    http_service_add("/pair", HTTP_POST, pair_post);
+    http_service_add("/beep", HTTP_GET, beep_get);
+    http_service_add("/stats", HTTP_GET, stats_get);
+    http_service_add("/screen", HTTP_GET, screen_get);
 }

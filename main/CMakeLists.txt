@@ -1,5 +1,3 @@
-idf_component_register(SRCS "main.c" "net.c" "scan.c" "pair.c" "ota.c" "beep.c" INCLUDE_DIRS "."
-                       REQUIRES board ui driver esp_wifi esp_event esp_netif nvs_flash json mbedtls esp_http_server app_update esp_system esp_timer esp_driver_i2s
-                       EMBED_TXTFILES "../bridge/herdr_device.py")
-
-target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=getnameinfo")
+idf_component_register(SRCS "main.c" "supervisor.c" "debug_http.c" INCLUDE_DIRS "."
+                       REQUIRES board ui audio camera_scan pairing wifi bridge_link http_service
+                       PRIV_REQUIRES esp_http_server esp_wifi esp_timer esp_system freertos nvs_flash)
