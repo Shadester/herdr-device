@@ -83,6 +83,9 @@ static uint16_t *cam_buf;
 static uint32_t sig_h;       // hash of the last rendered content; skip rebuild when unchanged
 static bool sig_ok;
 static char watch_id[16];    // agent whose screen is open ("" = list)
+static lv_obj_t *tail_box;
+static int32_t tail_y;
+static bool tail_follow = true;
 static char row_ids[MAX_ROWS][16];
 static cJSON *cur;           // last bridge line, re-rendered on local UI changes
 static bool more_keys;       // action bar shows the raw key row
@@ -190,6 +193,7 @@ static void on_row(lv_event_t *e)
 {
     const char *id = row_ids[(intptr_t)lv_event_get_user_data(e)];
     strlcpy(watch_id, id, sizeof(watch_id));
+    tail_follow = true;
     more_keys = false;
     herdr_net_send_key(id, "watch");
     sig_ok = false;
@@ -400,6 +404,18 @@ static void option_card(const char *key, const char *text, bool multi)
     }
 }
 
+// The tail box is rebuilt on every change (the thinking counter ticks each second). Keep the reader's
+// scroll position: only follow the newest line when they were already at the bottom.
+
+static void tail_remember(void)
+{
+    if (tail_box && lv_obj_is_valid(tail_box)) {
+        tail_y = lv_obj_get_scroll_y(tail_box);
+        tail_follow = lv_obj_get_scroll_bottom(tail_box) <= 8;
+    }
+    tail_box = NULL;
+}
+
 static void show_view(cJSON *v)
 {
     const char *title = cJSON_GetStringValue(cJSON_GetObjectItem(v, "title"));
@@ -470,7 +486,8 @@ static void show_view(cJSON *v)
         }
         lv_spangroup_refresh(sg);
         lv_obj_update_layout(box);
-        lv_obj_scroll_to_y(box, LV_COORD_MAX, LV_ANIM_OFF);  // newest lines at the bottom
+        lv_obj_scroll_to_y(box, tail_follow ? LV_COORD_MAX : tail_y, LV_ANIM_OFF);
+        tail_box = box;
     }
     set_actions(multi, n > 0);
 }
@@ -491,6 +508,7 @@ static void render(void)
     const char *err = cJSON_GetStringValue(cJSON_GetObjectItem(cur, "error"));
     const char *vid = cJSON_IsObject(view) ? cJSON_GetStringValue(cJSON_GetObjectItem(view, "id")) : NULL;
 
+    tail_remember();
     lv_obj_clean(body);
     lv_obj_scroll_to_y(body, 0, LV_ANIM_OFF);
     bool in_view = watch_id[0] && vid && !strcmp(watch_id, vid);
