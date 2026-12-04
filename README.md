@@ -6,14 +6,13 @@ A desk status panel for [herdr](https://herdr.dev) agents, built on the [Wavesha
 
 <img src="docs/screenshot-agent-dark.png" alt="One agent's screen, dark theme" width="400"> <img src="docs/screenshot-agent-light.png" alt="One agent's screen, light theme" width="400">
 
-- Lists your herdr agents with their tab names and state (working, blocked, done, idle), including agents on your saved SSH machines (the machine name shows when more than one machine has agents).
+- Lists your herdr agents with their tab names and state (working, blocked, done, idle), including agents on your saved SSH machines (see [Remote machines](#remote-machines)). Waiting agents come first, then done, then working, then idle.
 - Shows Claude plan usage (5 h and 7 d) with the reset time of each window.
-- Landscape layout (480x320). To turn it 180 degrees, flip the mirror flags in `main/main.c` (display and touch).
-- The screen turns with the device (landscape either way up, or portrait) using the board's accelerometer. Pairing screens stay landscape.
+- The screen turns with the device (landscape either way up, or portrait) using the board's accelerometer. The pairing screens stay landscape.
 - Tap an agent to see its screen (coloured, monospace). Tap options to answer a blocked prompt, including multi-select prompts with Next/Submit.
 - A waiting queue and an alert bar show how long agents have been blocked.
 - Dark and light theme follow the Mac's appearance (the bridge reports it). The backlight is 100% in dark and 60% in light (`BRIGHT_DARK` and `BRIGHT_LIGHT` in `components/ui/herdr_ui.c`).
-- Each agent row shows its context fill (tokens and percent of a 1M window). The screen turns off with the Mac's display and wakes on touch or when an agent starts waiting. A short chime plays when an agent finishes.
+- Each agent row shows its context fill (tokens and percent of an assumed 1M window). The screen turns off with the Mac's display and wakes on touch or when an agent starts waiting. A short chime plays when an agent finishes.
 - Opening a finished ("done") agent on the device marks it idle.
 
 ## How it works
@@ -21,6 +20,23 @@ A desk status panel for [herdr](https://herdr.dev) agents, built on the [Wavesha
 The device pairs like the Heeler phone app. It scans the `heeler.pair` QR code with its camera, then SSHes to your Mac (Remote Login must be on). It pins the Mac's Ed25519 host key and runs `bridge/herdr_device.py` inline over the SSH channel. Nothing is installed on the Mac. The bridge streams agent state and usage as JSON lines, and taps come back as key presses sent with `herdr agent send-keys`.
 
 Wi-Fi credentials come from a Wi-Fi QR code scanned by the same camera.
+
+## Remote machines
+
+Agents on the SSH machines you saved in herdr (`herdr machine list`) show up in the same list, so one screen covers all your machines.
+
+- **Listing and answering:** the bridge asks each enabled saved machine for its agents with `herdr --machine <label> agent list` (refreshed every 3 s on background threads, so a slow or unreachable machine never stalls the others). Opening an agent and tapping its options work on the remote the same way, through `herdr --machine`.
+- **Machine name on each row:** when every agent is local, no name is shown. When agents are mixed, or all remote, each row shows where it runs: `Local` for the Mac the device is paired with, or the machine's label.
+- **Context size (tokens and percent):** herdr cannot read files or run commands on a saved machine, so the bridge runs a small script there over its own `ssh -o BatchMode=yes <target> python3 -` and reads the Claude session log tail. That needs a key login from the Mac to the machine. Without it the remote rows simply show no size. On the Mac:
+
+  ```sh
+  ssh-keygen -t ed25519 -N '' -f ~/.ssh/herdr_device
+  ssh-copy-id -i ~/.ssh/herdr_device.pub <target>      # the "target" in `herdr machine list --json`
+  ssh -o BatchMode=yes -i ~/.ssh/herdr_device <target> true && echo works
+  ```
+
+  The key has no passphrase because the bridge session has no ssh-agent. To revoke it, delete its line from `~/.ssh/authorized_keys` on the remote.
+- The remote needs `python3` and Claude Code's session logs in `~/.claude/projects`. The list is capped at 12 rows.
 
 ## Requirements
 
@@ -66,7 +82,7 @@ tools/ota.sh <ip> <token>
 
 There are two app slots with rollback. A new image is kept once Wi-Fi is up and it has run for 20 seconds. Otherwise the next reset rolls back.
 
-Debug endpoints on the same port (token required): `GET /screen?t=<token>` returns the LCD as a PPM (add `&demo=1` for canned data with a masked footer, `&view=1` with it to open an agent's screen, and `&theme=light` or `&theme=dark` to pick the theme), `GET /beep?t=<token>` plays the chime, `GET /stats?t=<token>` shows heap, PSRAM and task stack headroom, `GET /frame?t=<token>` the last camera frame.
+Debug endpoints on the same port (token required): `GET /screen?t=<token>` returns the LCD as a PPM (add `&demo=1` for canned data with a masked footer, `&view=1` with it to open an agent's screen, `&multi=1` for the machine names, `&theme=light` or `&theme=dark` to pick the theme, and `&rot=0..3` to force a rotation, with `&hold=<seconds>`, default 30, before the sensor takes over again), `GET /beep?t=<token>` plays the chime, `GET /stats?t=<token>` shows the raw accelerometer values, heap, PSRAM and task stack headroom, `GET /frame?t=<token>` the last camera frame.
 
 ## Layout
 
