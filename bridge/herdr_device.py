@@ -188,20 +188,67 @@ def list_agents():
     return json.loads(herdr("agent", "list"))["result"]["agents"]
 
 
-def parse_machines(obj):
-    """Labels of the enabled saved SSH machines from `herdr machine list --json`. The shape is not
-    documented: accept a list or a dict holding one (possibly under "result"), and a label, name or id."""
+def machine_items(obj):
+    """(label, ssh target or None) of the enabled saved SSH machines from `herdr machine list --json`:
+    a list of {"id","label","target","session","enabled"}. Also accepts a dict holding that list (possibly
+    under "result") and a name or id in place of the label."""
     if isinstance(obj, dict):
         obj = obj.get("result", obj)
     if isinstance(obj, dict):
         obj = next((v for v in obj.values() if isinstance(v, list)), [])
-    names = []
+    items = []
     for m in obj if isinstance(obj, list) else []:
         if isinstance(m, dict) and m.get("enabled") is not False:
             name = m.get("label") or m.get("name") or m.get("id")
             if name:
-                names.append(str(name))
-    return names
+                items.append((str(name), m.get("target") if isinstance(m.get("target"), str) else None))
+    return items
+
+
+def parse_machines(obj):
+    return [n for n, _ in machine_items(obj)]
+
+
+# Context size of a Claude session from its log, local or on a saved machine. The one source text runs here
+# (exec) and, for remote agents, on the machine over ssh, so both read the log the same way.
+CTX_SRC = '''import json
+def last_tokens(path, size):
+    with open(path, "rb") as f:  # the newest usage is near the end: read the tail only
+        f.seek(max(0, size - 400000))
+        lines = f.read().decode("utf-8", "replace").splitlines()
+    for l in reversed(lines):
+        if '"usage"' not in l:
+            continue
+        try:
+            m = json.loads(l).get("message") or {}
+        except ValueError:
+            continue
+        u = m.get("usage")
+        if m.get("role") == "assistant" and u:
+            return u.get("input_tokens", 0) + u.get("cache_creation_input_tokens", 0) + u.get("cache_read_input_tokens", 0)
+'''
+exec(CTX_SRC)
+SESSION_ID = re.compile(r"[0-9a-f-]{36}")
+
+
+def remote_script(sids):
+    """Program for `python3 -` on a saved machine: {session id: tokens} for the given sessions."""
+    assert all(SESSION_ID.fullmatch(x) for x in sids)
+    return CTX_SRC + "import glob, os\nout = {}\nfor s in %s:\n    for p in glob.glob(os.path.expanduser('~/.claude/projects/*/%%s.jsonl' %% s)):\n        try:\n            out[s] = last_tokens(p, os.path.getsize(p))\n        except OSError:\n            pass\n        break\nprint(json.dumps(out))\n" % json.dumps(sorted(sids))
+
+
+def remote_tokens(target, sids):
+    """Tokens per session on the machine behind an ssh target; {} when it cannot be reached without a
+    password prompt (BatchMode). One connection is kept open between polls."""
+    if not sids or not target or target.startswith("-"):
+        return {}
+    cmd = ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=5", "-o", "ControlMaster=auto",
+           "-o", "ControlPath=/tmp/herdr-device-%C", "-o", "ControlPersist=120", "--", target, "python3", "-"]
+    try:
+        r = subprocess.run(cmd, input=remote_script(sids), capture_output=True, text=True, timeout=10)
+        return {k: v for k, v in json.loads(r.stdout).items() if isinstance(v, int)} if r.returncode == 0 else {}
+    except Exception:
+        return {}
 
 
 class Remotes:
@@ -215,6 +262,8 @@ class Remotes:
         self.tags = {}     # machine label -> "r1", "r2", ... in order of first sight
         self.data = {}     # machine label -> (agents, tabs), last good fetch
         self.active = set()
+        self.ssh = {}      # machine label -> ssh target
+        self.tokens = {}   # machine label -> {session id: context tokens}
 
     def start(self):
         threading.Thread(target=self._discover, daemon=True).start()
@@ -222,15 +271,17 @@ class Remotes:
     def _discover(self):
         while True:
             try:
-                names = parse_machines(json.loads(herdr("machine", "list", "--json", timeout=8)))
+                items = machine_items(json.loads(herdr("machine", "list", "--json", timeout=8)))
             except Exception:
-                names = []
+                items = []
             with self.lock:
-                self.active = set(names)
-                for n in names:
+                self.active = {n for n, _ in items}
+                for n, target in items:
+                    self.ssh[n] = target
                     if n not in self.tags:
                         self.tags[n] = "r%d" % (len(self.tags) + 1)
                         threading.Thread(target=self._poll, args=(n,), daemon=True).start()
+                        threading.Thread(target=self._poll_tokens, args=(n,), daemon=True).start()
             time.sleep(60)
 
     def _poll(self, name):
@@ -249,15 +300,34 @@ class Remotes:
                         self.data.pop(name, None)  # unreachable: its agents disappear
             time.sleep(self.EVERY_S)
 
+    TOKENS_EVERY_S = 10
+
+    def _poll_tokens(self, name):
+        """Context sizes of the machine's Claude sessions, read there over ssh (herdr itself has no way to
+        run a command or read a file on a saved machine). Missing = no number on the row."""
+        while True:
+            with self.lock:
+                ags = self.data.get(name, ([], {}))[0]
+                target = self.ssh.get(name)
+            sids = {(a.get("agent_session") or {}).get("value") for a in ags if a.get("agent") == "claude"}
+            sids = {x for x in sids if isinstance(x, str) and SESSION_ID.fullmatch(x)}
+            got = remote_tokens(target, sids)
+            with self.lock:
+                self.tokens[name] = got
+            time.sleep(self.TOKENS_EVERY_S)
+
     def collect(self, targets):
         """Remote agents shaped like local ones (unique pane_id/tab_id, "_machine" set), their tab
         labels, and targets filled in."""
         agents, tabs = [], {}
         with self.lock:
-            items = [(n, self.tags[n], self.data[n]) for n in sorted(self.data, key=lambda n: self.tags[n])]
-        for name, tag, (ags, tbs) in items:
+            items = [(n, self.tags[n], self.data[n], dict(self.tokens.get(n, {}))) for n in sorted(self.data, key=lambda n: self.tags[n])]
+        for name, tag, (ags, tbs), toks in items:
             for a in ags:
                 b = dict(a, pane_id=f"{tag}:{a['pane_id']}", tab_id=f"{tag}:{a.get('tab_id')}", _machine=name)
+                sid = (a.get("agent_session") or {}).get("value")
+                if sid in toks:
+                    b["_tokens"] = toks[sid]
                 targets[b["pane_id"]] = (name, a["pane_id"])
                 agents.append(b)
             tabs.update({f"{tag}:{k}": v for k, v in tbs.items()})
@@ -272,7 +342,7 @@ def context_tokens(agent):
     """Tokens in a Claude agent's context right now: the last assistant message's input side
     (the number Claude Code shows next to its percentage). None if not Claude / no log yet."""
     sess = (agent.get("agent_session") or {}).get("value")
-    if agent.get("agent") != "claude" or not sess or not re.fullmatch(r"[0-9a-f-]{36}", sess):
+    if agent.get("agent") != "claude" or not sess or not SESSION_ID.fullmatch(sess):
         return None
     path = next(iter(glob.glob(f"{HOME}/.claude/projects/*/{sess}.jsonl")), None)
     if not path:
@@ -282,21 +352,7 @@ def context_tokens(agent):
         hit = _ctx_cache.get(sess)
         if hit and hit[:2] == (st.st_mtime, st.st_size):
             return hit[2]
-        with open(path, "rb") as f:  # the newest usage is near the end: read the tail only
-            f.seek(max(0, st.st_size - 400_000))
-            lines = f.read().decode("utf-8", "replace").splitlines()
-        tokens = None
-        for l in reversed(lines):
-            if '"usage"' not in l:
-                continue
-            try:
-                m = json.loads(l).get("message") or {}
-            except ValueError:
-                continue
-            u = m.get("usage")
-            if m.get("role") == "assistant" and u:
-                tokens = u.get("input_tokens", 0) + u.get("cache_creation_input_tokens", 0) + u.get("cache_read_input_tokens", 0)
-                break
+        tokens = last_tokens(path, st.st_size)
         _ctx_cache[sess] = (st.st_mtime, st.st_size, tokens)
         return tokens
     except OSError:
@@ -381,7 +437,7 @@ def snapshot(agents, tabs=None, watch=None, seen=None, targets=None):
             "title": sanitize(tabs.get(a.get("tab_id")) or a.get("terminal_title_stripped") or a.get("agent", "?"))[:40],
             "status": a["agent_status"], "mach": a.get("_machine", "Local")} for a in agents]
     for row, a in zip(out, agents):
-        t = None if "_machine" in a else context_tokens(a)  # the session logs are on this Mac only
+        t = a.get("_tokens") if "_machine" in a else context_tokens(a)  # the session logs are on this Mac only
         if t:
             row["ctx"], row["ctx_pct"] = t, min(100, round(t * 100 / CONTEXT_WINDOW))
     if seen is not None:  # "done" = finished, not yet looked at; opening the agent here counts as looking
@@ -424,6 +480,19 @@ def selftest():
     assert snapshot(ag, seen=seen)[0][0]["status"] == "working" and not seen
     assert parse_machines({"result": {"machines": [{"label": "carbonair"}, {"name": "b", "enabled": False}, {"id": "c1"}]}}) == ["carbonair", "c1"]
     assert parse_machines([{"label": "x"}]) == ["x"] and parse_machines({"result": {}}) == [] and parse_machines("junk") == []
+    real_list = [{"id": "d93", "label": "carbonair", "target": "carbonair", "session": "default", "enabled": True, "selected": True},
+                 {"id": "x", "label": "off", "target": "off", "enabled": False}]
+    assert machine_items(real_list) == [("carbonair", "carbonair")] and machine_items([{"label": "a"}]) == [("a", None)]
+    import tempfile
+    sid = "0df38090-82ff-4c26-9174-d01609163187"
+    with tempfile.TemporaryDirectory() as home:  # the program sent to a machine, run as `python3 -` there
+        os.makedirs(f"{home}/.claude/projects/p")
+        with open(f"{home}/.claude/projects/p/{sid}.jsonl", "w") as f:
+            f.write(json.dumps({"message": {"role": "assistant", "usage": {"input_tokens": 3, "cache_creation_input_tokens": 100, "cache_read_input_tokens": 1000}}}) + "\n")
+            f.write(json.dumps({"message": {"role": "user"}}) + "\n")
+        r = subprocess.run([sys.executable, "-"], input=remote_script([sid]), capture_output=True, text=True, env={**os.environ, "HOME": home})
+        assert json.loads(r.stdout) == {sid: 1103}, (r.stdout, r.stderr)
+    assert remote_tokens("-oProxyCommand=x", [sid]) == {} and remote_tokens("host", []) == {}
     rem = Remotes()
     rem.tags, rem.data = {"carbonair": "r1"}, {"carbonair": ([{"pane_id": "w1:p4", "tab_id": "w1:t4", "agent_status": "idle", "agent": "claude"}], {"w1:t4": "Main"})}
     tg = {}
@@ -432,6 +501,11 @@ def selftest():
     rows, _ = snapshot(far, far_tabs, None, None, tg)
     assert rows[0]["id"] == "r1:w1:p4" and rows[0]["mach"] == "carbonair" and rows[0]["title"] == "Main" and "ctx" not in rows[0]
     assert snapshot([{"pane_id": "w1:p1", "agent_status": "idle"}])[0][0]["mach"] == "Local"
+    rem.data["carbonair"][0][0].update(agent_session={"value": sid})
+    rem.tokens = {"carbonair": {sid: 250000}}
+    far2, _ = rem.collect({})
+    row2 = snapshot(far2, {}, None, None, {})[0][0]
+    assert row2["ctx"] == 250000 and row2["ctx_pct"] == 25, row2
     assert valid_command({"id": "r1:w1:p4", "key": "1"}, {"r1:w1:p4"}) and not valid_command({"id": "w1:p4", "key": "1"}, {"r1:w1:p4"})
     assert parse_question("Do you want to proceed?\n│ ❯ 1. Yes\n│   2. No") == "Do you want to proceed?"
     assert sanitize("\x1b[31m❯ hi─\x1b[0m") == "  hi "
