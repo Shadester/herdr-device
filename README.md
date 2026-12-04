@@ -66,9 +66,11 @@ Flashing replaces the factory firmware. Back it up first if you want to keep it 
 
 1. Run `tools/wifi_qr.sh` on the Mac and show the QR to the camera.
 2. Run `herdr plugin action invoke heeler.pair`. The code expires after 2 minutes. Then either:
-   - **Paste it (reliable):** press `c` in the popup to copy the pairing code, then run `tools/pair.sh <ip> <token>` (the footer shows both). The device takes it as if it had scanned it.
+   - **Paste it (reliable):** press `c` in the popup to copy the pairing code, then run `tools/pair.sh <ip> <token>` (the footer shows both; `<ip>` is the device's address). The device takes it as if it had scanned it. Run it in a terminal on the Mac itself, not over ssh: it reads that Mac's clipboard, and copying anything else in between replaces the code.
    - **Scan it:** the Heeler code is dense and the camera has fixed focus, so this is hard. Make the code big (Cmd+Plus in the popup), keep it inside the dashed box on screen and move back slowly.
 3. Long-press the status text (top left) to forget Wi-Fi and the Mac and start over.
+
+The device remembers the Mac by the addresses in the pairing code. If the Mac gets a new address (router DHCP, after a reboot) and the status stays `offline` with a connect timeout, pair again, or give the Mac a fixed address in your router.
 
 The device key is added to `~/.ssh/authorized_keys` with the comment `herdr-device`. Delete that line to revoke it.
 
