@@ -15,6 +15,6 @@ typedef struct {
 void link_init(const link_hooks_t *hooks);
 void link_send_key(const char *id, const char *key);  // queued, dropped if full; key "watch" opens/closes a screen
 
-// Connect, run the bridge and stream lines until the session ends, the bridge goes quiet for 6 s, or
+// Connect, run the bridge and stream lines until the session ends, the bridge goes quiet for 15 s, or
 // stop() returns true (polled about 4 times a second). Returns when the session is closed.
 void link_run(const pair_cfg_t *cfg, char *line_buf, bool (*stop)(void));

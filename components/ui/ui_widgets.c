@@ -73,7 +73,7 @@ lv_obj_t *ui_plain(lv_obj_t *parent)
     lv_obj_set_style_bg_opa(o, LV_OPA_TRANSP, 0);
     lv_obj_set_style_border_width(o, 0, 0);
     lv_obj_set_style_pad_all(o, 0, 0);
-    lv_obj_remove_flag(o, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollable(o, false);
     return o;
 }
 
@@ -86,7 +86,7 @@ lv_obj_t *ui_card(lv_obj_t *parent, uint32_t bg, uint32_t border)
     lv_obj_set_style_border_width(c, 1, 0);
     lv_obj_set_style_radius(c, 12, 0);
     lv_obj_set_style_pad_all(c, 10, 0);
-    lv_obj_remove_flag(c, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollable(c, false);
     return c;
 }
 

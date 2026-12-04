@@ -17,7 +17,7 @@ static const char *TAG = "link";
 
 extern const char bridge_start[] asm("_binary_herdr_device_py_start");
 
-#define IDLE_LIMIT_MS 6000  // bridge sends a line every 1 s
+#define IDLE_LIMIT_MS 15000  // bridge sends a line every 1 s; a slow herdr call can hold one back for up to ~12 s
 #define READ_TIMEOUT_MS 250
 
 typedef struct {
@@ -86,7 +86,7 @@ void link_run(const pair_cfg_t *cfg, char *line, bool (*stop)(void))
     if (!s) {
         ESP_LOGW(TAG, "connect: %s", err);
         status(err);
-        vTaskDelay(pdMS_TO_TICKS(8000));
+        vTaskDelay(pdMS_TO_TICKS(3000));
         goto out;
     }
     cmd = build_command(cfg);

@@ -230,6 +230,7 @@ ssh_session pair_connect(const pair_cfg_t *cfg, ssh_key key, char *err, size_t e
         OPT(SSH_OPTIONS_GLOBAL_KNOWNHOSTS, "/ssh/known_hosts");
         if (ssh_connect(s) != SSH_OK) {
             ESP_LOGW(TAG, "connect %s: %s", cfg->addrs[i], ssh_get_error(s));
+            snprintf(err, errlen, "%s", ssh_get_error(s));  // shown on screen: no serial log needed
             ssh_free(s);
             continue;
         }

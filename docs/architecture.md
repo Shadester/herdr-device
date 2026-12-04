@@ -29,7 +29,7 @@ Every second it prints one JSON line:
 
 The device sends back small JSON lines: `{"watch":"<id>"}` or `{"watch":null}` to choose which agent's screen to stream, and `{"id","key"}` for a tap, which the bridge runs as `herdr agent send-keys`.
 
-The line also acts as a heartbeat: if the device hears nothing for 6 s it drops the session, waits 5 s and reconnects (sending the script again).
+The line also acts as a heartbeat: if the device hears nothing for 15 s it drops the session, waits 5 s and reconnects (sending the script again).
 
 `python3 bridge/herdr_device.py` prints the lines; `--selftest` checks the parsers.
 

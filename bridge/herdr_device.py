@@ -175,7 +175,7 @@ def valid_watch(cmd, agent_ids):
 
 
 def herdr(*args):
-    r = subprocess.run([HERDR, *args], capture_output=True, text=True, timeout=10)
+    r = subprocess.run([HERDR, *args], capture_output=True, text=True, timeout=4)  # three calls per tick must stay under the device idle limit (15 s)
     if r.returncode:
         raise RuntimeError(r.stderr.strip())
     return r.stdout

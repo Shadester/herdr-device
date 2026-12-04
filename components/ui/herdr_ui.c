@@ -55,7 +55,7 @@ static void on_unpair(lv_event_t *e)
     lv_obj_set_flex_align(forget_dlg, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_set_style_pad_row(forget_dlg, 10, 0);
     lv_obj_set_style_pad_hor(forget_dlg, 60, 0);
-    lv_obj_remove_flag(forget_dlg, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollable(forget_dlg, false);
     lv_obj_t *t = ui_sized_label(forget_dlg, "Forget", COL_TEXT, F_LG);
     lv_obj_set_style_pad_bottom(t, 4, 0);
     static const struct { const char *text; int what; } opt[] = {
@@ -78,9 +78,9 @@ static void set_waiting(int n)
 {
     if (n) {
         lv_label_set_text_fmt(wait_lbl, "%d waiting", n);
-        lv_obj_remove_flag(wait_pill, LV_OBJ_FLAG_HIDDEN);
-        if (lv_obj_has_flag(alert_bar, LV_OBJ_FLAG_HIDDEN)) {  // new alert: start the pulse
-            lv_obj_remove_flag(alert_bar, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_set_hidden(wait_pill, false);
+        if (lv_obj_is_hidden(alert_bar)) {  // new alert: start the pulse
+            lv_obj_set_hidden(alert_bar, false);
             lv_anim_t a;
             lv_anim_init(&a);
             lv_anim_set_var(&a, alert_bar);
@@ -93,8 +93,8 @@ static void set_waiting(int n)
         }
     } else {
         lv_anim_delete(alert_bar, pulse_cb);
-        lv_obj_add_flag(alert_bar, LV_OBJ_FLAG_HIDDEN);
-        lv_obj_add_flag(wait_pill, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_set_hidden(alert_bar, true);
+        lv_obj_set_hidden(wait_pill, true);
     }
 }
 
@@ -157,7 +157,7 @@ static void make_meter(meter_t *m, const char *name, int x)
     lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_END);
     lv_obj_set_style_pad_column(row, 5, 0);
-    lv_obj_remove_flag(row, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_clickable(row, false);
     ui_sized_label(row, name, COL_DIM, F_SM);
     m->pct = ui_sized_label(row, "--", COL_DIM, F_LG);
     m->rst = ui_sized_label(row, "", COL_DIM, F_SM);
@@ -167,7 +167,7 @@ static void make_meter(meter_t *m, const char *name, int x)
 static void build_screen(void)
 {
     lv_obj_set_style_bg_color(ui_scr, lv_color_hex(COL_BG), 0);
-    lv_obj_remove_flag(ui_scr, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollable(ui_scr, false);
 
     conn_dot = lv_obj_create(ui_scr);
     lv_obj_set_size(conn_dot, 8, 8);
@@ -176,6 +176,8 @@ static void build_screen(void)
     lv_obj_set_style_bg_color(conn_dot, lv_color_hex(COL_RED), 0);
     lv_obj_align(conn_dot, LV_ALIGN_TOP_LEFT, 12, 17);
     conn_lbl = ui_sized_label(ui_scr, "starting", COL_DIM, F_MD);
+    lv_obj_set_width(conn_lbl, 118);  // the meters start at x=150: cut long texts, do not overlap them
+    lv_label_set_long_mode(conn_lbl, LV_LABEL_LONG_DOT);
     lv_obj_align(conn_lbl, LV_ALIGN_TOP_LEFT, 28, 12);
     lv_obj_t *hit = lv_obj_create(ui_scr);  // long-press the status text to forget Wi-Fi / the Mac
     lv_obj_set_size(hit, 140, 40);
@@ -192,11 +194,11 @@ static void build_screen(void)
     lv_obj_set_style_border_width(wait_pill, 0, 0);
     lv_obj_set_style_pad_hor(wait_pill, 10, 0);
     lv_obj_set_style_pad_ver(wait_pill, 0, 0);
-    lv_obj_remove_flag(wait_pill, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollable(wait_pill, false);
     wait_lbl = ui_sized_label(wait_pill, "", 0xffffff, F_MD);
     lv_obj_center(wait_lbl);
     lv_obj_align(wait_pill, LV_ALIGN_BOTTOM_RIGHT, -6, -1);  // footer: the header row is full
-    lv_obj_add_flag(wait_pill, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_set_hidden(wait_pill, true);
 
     make_meter(&m5, "5h", 150);
     make_meter(&m7, "7d", 290);
@@ -207,7 +209,7 @@ static void build_screen(void)
     lv_obj_set_style_border_width(alert_bar, 0, 0);
     lv_obj_set_style_radius(alert_bar, 0, 0);
     lv_obj_align(alert_bar, LV_ALIGN_TOP_LEFT, 0, 0);
-    lv_obj_add_flag(alert_bar, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_set_hidden(alert_bar, true);
 
     info_lbl = ui_sized_label(ui_scr, "", COL_DIM, F_SM);
     lv_obj_align(info_lbl, LV_ALIGN_BOTTOM_MID, 0, -4);
@@ -228,10 +230,10 @@ static void build_screen(void)
     lv_obj_set_style_border_width(ui_actbar, 0, 0);
     lv_obj_set_style_radius(ui_actbar, 0, 0);
     lv_obj_set_style_pad_all(ui_actbar, 8, 0);
-    lv_obj_remove_flag(ui_actbar, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollable(ui_actbar, false);
     lv_obj_set_flex_flow(ui_actbar, LV_FLEX_FLOW_ROW);
     lv_obj_set_style_pad_column(ui_actbar, 8, 0);
-    lv_obj_add_flag(ui_actbar, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_set_hidden(ui_actbar, true);
 }
 
 // Switch palette and rebuild the whole screen (only while not pairing: the camera preview lives in the body).

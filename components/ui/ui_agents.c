@@ -190,7 +190,7 @@ static void show_agents(cJSON *agents)
                 lv_obj_align(line, LV_ALIGN_LEFT_MID, 22, 12);
                 lv_obj_set_flex_flow(line, LV_FLEX_FLOW_ROW);
                 lv_obj_set_style_pad_column(line, 8, 0);
-                lv_obj_remove_flag(line, LV_OBJ_FLAG_CLICKABLE);
+                lv_obj_set_clickable(line, false);
                 char tk[24];
                 snprintf(tk, sizeof(tk), "%dk", (int)(ctx->valuedouble / 1000));
                 ui_sized_label(line, tk, COL_DIM, F_SM);
@@ -237,8 +237,8 @@ static void option_card(const char *key, const char *text, bool multi)
     lv_obj_set_style_pad_all(badge, 0, 0);
     lv_obj_set_style_bg_color(badge, lv_color_hex(o.checked ? COL_GREEN : COL_LINE), 0);
     lv_obj_set_style_border_width(badge, 0, 0);
-    lv_obj_remove_flag(badge, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_remove_flag(badge, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_scrollable(badge, false);
+    lv_obj_set_clickable(badge, false);
     lv_obj_t *bl = ui_sized_label(badge, o.checked ? LV_SYMBOL_OK : key, 0xffffff, F_MD);
     lv_obj_center(bl);
 
@@ -246,7 +246,7 @@ static void option_card(const char *key, const char *text, bool multi)
     lv_obj_set_width(col, SCR_W - 90);
     lv_obj_set_height(col, LV_SIZE_CONTENT);
     lv_obj_set_flex_flow(col, LV_FLEX_FLOW_COLUMN);
-    lv_obj_remove_flag(col, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_clickable(col, false);
     lv_obj_t *tt = ui_sized_label(col, o.title, COL_TEXT, F_MD);
     lv_label_set_long_mode(tt, LV_LABEL_LONG_WRAP);
     lv_obj_set_width(tt, LV_PCT(100));
@@ -262,7 +262,7 @@ static void show_tail(cJSON *v)
 {
     lv_obj_t *box = ui_card(ui_body, TAIL_BG, COL_LINE);
     lv_obj_set_height(box, SCR_H - HDR_H - FOOT_H - ACT_H - 16 - 8 - 36);
-    lv_obj_add_flag(box, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollable(box, true);
     lv_obj_set_style_pad_all(box, 8, 0);
     lv_obj_t *sg = lv_spangroup_create(box);
     lv_obj_set_width(sg, LV_PCT(100));
@@ -343,8 +343,8 @@ static void show_view(cJSON *v)
 void ui_set_view_mode(bool on)
 {
     lv_obj_set_height(ui_body, SCR_H - HDR_H - FOOT_H - (on ? ACT_H : 0));
-    if (on) lv_obj_remove_flag(ui_actbar, LV_OBJ_FLAG_HIDDEN);
-    else lv_obj_add_flag(ui_actbar, LV_OBJ_FLAG_HIDDEN);
+    if (on) lv_obj_set_hidden(ui_actbar, false);
+    else lv_obj_set_hidden(ui_actbar, true);
 }
 
 void ui_agents_render(void)
