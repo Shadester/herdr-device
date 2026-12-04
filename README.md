@@ -1,21 +1,59 @@
-# herdr-device
+<div align="center">
 
-A desk status panel for [herdr](https://herdr.dev) agents, built on the [Waveshare ESP32-S3-Touch-LCD-3.5-C](https://docs.waveshare.com/ESP32-S3-Touch-LCD-3.5) (ESP-IDF 5.5, LVGL 9).
+# 🐑 herdr-device
 
-<img src="docs/screenshot.png" alt="Agent list, dark theme" width="400"> <img src="docs/screenshot-light.png" alt="Agent list, light theme" width="400">
+**A desk status panel for [herdr](https://herdr.dev) agents.** See who is working, blocked or done, and answer prompts with a tap.
 
-<img src="docs/screenshot-agent-dark.png" alt="One agent's screen, dark theme" width="400"> <img src="docs/screenshot-agent-light.png" alt="One agent's screen, light theme" width="400">
+![ESP-IDF 5.5](https://img.shields.io/badge/ESP--IDF-5.5-e7352c?logo=espressif&logoColor=white)
+![LVGL 9](https://img.shields.io/badge/LVGL-9-2b7bb9)
+![Board](https://img.shields.io/badge/Waveshare-ESP32--S3--Touch--LCD--3.5--C-444)
+![License: MIT](https://img.shields.io/badge/license-MIT-2ea44f)
 
-- Lists your herdr agents with their tab names and state (working, blocked, done, idle), including agents on your saved SSH machines (see [Remote machines](#remote-machines)). Waiting agents come first, then done, then working, then idle.
-- Shows Claude plan usage (5 h and 7 d) with the reset time of each window.
-- The screen turns with the device (landscape either way up, or portrait) using the board's accelerometer. The pairing screens stay landscape.
-- Tap an agent to see its screen (coloured, monospace). Tap options to answer a blocked prompt, including multi-select prompts with Next/Submit.
-- A waiting queue and an alert bar show how long agents have been blocked.
-- Dark and light theme follow the Mac's appearance (the bridge reports it). The backlight is 100% in dark and 60% in light (`BRIGHT_DARK` and `BRIGHT_LIGHT` in `components/ui/herdr_ui.c`).
-- Each agent row shows its context fill (tokens and percent of an assumed 1M window). The screen turns off with the Mac's display and wakes on touch or when an agent starts waiting. A short chime plays when an agent finishes.
-- Opening a finished ("done") agent on the device marks it idle.
+<br>
+
+<table>
+  <tr>
+    <td align="center"><img src="docs/screenshot.png" alt="Agent list, dark theme" width="400"><br><sub>Agent list · dark</sub></td>
+    <td align="center"><img src="docs/screenshot-light.png" alt="Agent list, light theme" width="400"><br><sub>Agent list · light</sub></td>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/screenshot-agent-dark.png" alt="One agent's screen, dark theme" width="400"><br><sub>One agent's screen · dark</sub></td>
+    <td align="center"><img src="docs/screenshot-agent-light.png" alt="One agent's screen, light theme" width="400"><br><sub>One agent's screen · light</sub></td>
+  </tr>
+</table>
+
+</div>
+
+Built on the [Waveshare ESP32-S3-Touch-LCD-3.5-C](https://docs.waveshare.com/ESP32-S3-Touch-LCD-3.5) (ESP-IDF 5.5, LVGL 9).
+
+## Features
+
+- 📋 **Agent list** with tab names and state (working, blocked, done, idle), including agents on your saved SSH machines (see [Remote machines](#remote-machines)). Waiting agents come first, then done, then working, then idle.
+- 📊 **Claude plan usage** (5 h and 7 d) with the reset time of each window.
+- 🔄 **Auto-rotation**: the screen turns with the device (landscape either way up, or portrait) using the board's accelerometer. The pairing screens stay landscape.
+- 👆 **Answer from the desk**: tap an agent to see its screen (coloured, monospace). Tap options to answer a blocked prompt, including multi-select prompts with Next/Submit.
+- ⏱️ **Waiting queue and alert bar** show how long agents have been blocked.
+- 🌗 **Dark and light theme** follow the Mac's appearance (the bridge reports it). The backlight is 100% in dark and 60% in light (`BRIGHT_DARK` and `BRIGHT_LIGHT` in `components/ui/herdr_ui.c`).
+- 🧠 **Context fill** on each agent row (tokens and percent of an assumed 1M window). The screen turns off with the Mac's display and wakes on touch or when an agent starts waiting. A short chime plays when an agent finishes.
+- ✅ Opening a finished ("done") agent on the device marks it idle.
 
 ## How it works
+
+```mermaid
+flowchart LR
+    subgraph DEV["ESP32-S3 device"]
+        UI["LVGL UI<br/>camera, speaker, accelerometer"]
+    end
+    subgraph MAC["Your Mac"]
+        BR["bridge<br/>herdr_device.py"]
+        H["herdr CLI<br/>list, read, send-keys"]
+        L["Claude session logs<br/>and usage cache"]
+    end
+    UI <-->|"JSON lines over one SSH session"| BR
+    BR --> H
+    BR --> L
+    H -.->|"--machine"| R["Saved SSH machines"]
+```
 
 The device pairs like the Heeler phone app. It scans the `heeler.pair` QR code with its camera, then SSHes to your Mac (Remote Login must be on). It pins the Mac's Ed25519 host key and runs `bridge/herdr_device.py` inline over the SSH channel. Nothing is installed on the Mac. The bridge streams agent state and usage as JSON lines, and taps come back as key presses sent with `herdr agent send-keys`.
 
