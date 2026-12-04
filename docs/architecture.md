@@ -87,7 +87,7 @@ The UI's outward calls (send a key, forget the Mac, chime) are hooks that `main.
 
 ## Memory and tasks
 
-Internal RAM (about 340 KB usable) is the limit, not PSRAM (8 MB) or flash. Wi-Fi/lwIP buffers, LVGL's heap and mallocs over 4 KB go to PSRAM; DMA buffers and stacks of tasks that touch flash stay internal. The `ssh` and `qr` tasks have PSRAM stacks, so they must never write flash: use `herdr_flash_run`. Cross-task flags are C11 atomics. `GET /stats` shows heap and task stack headroom.
+Internal RAM (about 340 KB usable) is the limit, not PSRAM (8 MB) or flash. Wi-Fi/lwIP buffers, LVGL's heap and mallocs over 4 KB go to PSRAM; DMA buffers and stacks of tasks that touch flash stay internal. The `ssh` and `qr` tasks have PSRAM stacks, so they must never write flash: use `flash_run`. Cross-task flags are C11 atomics. `GET /stats` shows heap and task stack headroom.
 
 ## OTA and rollback
 
