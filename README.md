@@ -6,7 +6,7 @@ A desk status panel for [herdr](https://herdr.dev) agents, built on the [Wavesha
 
 <img src="docs/screenshot-agent-dark.png" alt="One agent's screen, dark theme" width="400"> <img src="docs/screenshot-agent-light.png" alt="One agent's screen, light theme" width="400">
 
-- Lists your herdr agents with their tab names and state (working, blocked, done, idle).
+- Lists your herdr agents with their tab names and state (working, blocked, done, idle), including agents on your saved SSH machines (the machine name shows when more than one machine has agents).
 - Shows Claude plan usage (5 h and 7 d) with the reset time of each window.
 - Landscape layout (480x320). To turn it 180 degrees, flip the mirror flags in `main/main.c` (display and touch).
 - Tap an agent to see its screen (coloured, monospace). Tap options to answer a blocked prompt, including multi-select prompts with Next/Submit.

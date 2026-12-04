@@ -171,6 +171,9 @@ static void set_actions(bool multi, bool has_opts)
 static void show_agents(cJSON *agents)
 {
     uint32_t now = lv_tick_get();
+    // "multi": agents from other machines are listed too, so every row says where it runs (Local or the
+    // machine's name). With only local agents the name is left out.
+    bool multi = cJSON_IsTrue(cJSON_GetObjectItem(ui_cur, "multi"));
     int idx = 0;
     // Blocked agents first: they are why you are looking at this.
     for (int pass = 0; pass < 2; pass++) {
@@ -201,7 +204,9 @@ static void show_agents(cJSON *agents)
             lv_label_set_long_mode(t, LV_LABEL_LONG_DOT);
             lv_obj_set_width(t, SCR_W - 160);
             cJSON *ctx = cJSON_GetObjectItem(a, "ctx"), *cp = cJSON_GetObjectItem(a, "ctx_pct");
-            bool two_lines = cJSON_IsNumber(ctx);
+            const char *mach = cJSON_GetStringValue(cJSON_GetObjectItem(a, "mach"));
+            bool show_mach = multi && mach && *mach;
+            bool two_lines = cJSON_IsNumber(ctx) || show_mach;
             lv_obj_align(t, LV_ALIGN_LEFT_MID, 22, two_lines ? -10 : 0);
             if (two_lines) {  // second line: context tokens and fill
                 lv_obj_t *line = ui_plain(row);
@@ -210,13 +215,16 @@ static void show_agents(cJSON *agents)
                 lv_obj_set_flex_flow(line, LV_FLEX_FLOW_ROW);
                 lv_obj_set_style_pad_column(line, 8, 0);
                 lv_obj_set_clickable(line, false);
-                char tk[24];
-                snprintf(tk, sizeof(tk), "%dk", (int)(ctx->valuedouble / 1000));
-                ui_sized_label(line, tk, COL_DIM, F_SM);
-                int pct = cJSON_IsNumber(cp) ? cp->valueint : 0;
-                char pc[8];
-                snprintf(pc, sizeof(pc), "%d%%", pct);
-                ui_sized_label(line, pc, ui_level_color(pct), F_SM);
+                if (show_mach) ui_sized_label(line, mach, COL_BLUE, F_SM);
+                if (cJSON_IsNumber(ctx)) {
+                    char tk[24];
+                    snprintf(tk, sizeof(tk), "%dk", (int)(ctx->valuedouble / 1000));
+                    ui_sized_label(line, tk, COL_DIM, F_SM);
+                    int pct = cJSON_IsNumber(cp) ? cp->valueint : 0;
+                    char pc[8];
+                    snprintf(pc, sizeof(pc), "%d%%", pct);
+                    ui_sized_label(line, pc, ui_level_color(pct), F_SM);
+                }
             }
 
             char sub[24];

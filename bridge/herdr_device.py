@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Device bridge. Run by sshd as a forced command; speaks JSON lines on stdio.
 
-out: {"agents":[{id,title,status}], "view":{id,title,status,runs:[[[text,rgb]]],q,opts:[[key,label]]}|null,
+out: {"agents":[{id,title,status,mach}], "multi":bool, "view":{id,title,status,runs:[[[text,rgb]]],q,opts:[[key,label]]}|null,
       "usage":{h5,d7,h5_reset}|null}      (one line per second, doubles as heartbeat)
 in:  {"id":"w1:p4","key":"1"}              (key: 1-9, esc, enter, left/right/up/down/tab)
      {"watch":"w1:p4"} | {"watch":null}     (which agent's screen to stream as "view")
@@ -174,8 +174,11 @@ def valid_watch(cmd, agent_ids):
     return isinstance(cmd, dict) and "watch" in cmd and (cmd["watch"] is None or cmd["watch"] in agent_ids)
 
 
-def herdr(*args):
-    r = subprocess.run([HERDR, *args], capture_output=True, text=True, timeout=4)  # three calls per tick must stay under the device idle limit (15 s)
+def herdr(*args, machine=None, timeout=4):
+    """Run the herdr CLI, on a saved SSH machine if given. The main loop makes up to three calls per
+    tick, so the default timeout keeps it under the device idle limit (15 s)."""
+    cmd = [HERDR, "--machine", machine, *args] if machine else [HERDR, *args]
+    r = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
     if r.returncode:
         raise RuntimeError(r.stderr.strip())
     return r.stdout
@@ -183,6 +186,82 @@ def herdr(*args):
 
 def list_agents():
     return json.loads(herdr("agent", "list"))["result"]["agents"]
+
+
+def parse_machines(obj):
+    """Labels of the enabled saved SSH machines from `herdr machine list --json`. The shape is not
+    documented: accept a list or a dict holding one (possibly under "result"), and a label, name or id."""
+    if isinstance(obj, dict):
+        obj = obj.get("result", obj)
+    if isinstance(obj, dict):
+        obj = next((v for v in obj.values() if isinstance(v, list)), [])
+    names = []
+    for m in obj if isinstance(obj, list) else []:
+        if isinstance(m, dict) and m.get("enabled") is not False:
+            name = m.get("label") or m.get("name") or m.get("id")
+            if name:
+                names.append(str(name))
+    return names
+
+
+class Remotes:
+    """Agents on the saved SSH machines (herdr's `machine` feature), refreshed on background threads so
+    a slow or unreachable machine never holds back the heartbeat. Their pane and tab ids are made unique
+    with a per-machine tag ("r1:w1:p4"); targets maps such an id back to (machine, pane id)."""
+    EVERY_S = 3
+
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.tags = {}     # machine label -> "r1", "r2", ... in order of first sight
+        self.data = {}     # machine label -> (agents, tabs), last good fetch
+        self.active = set()
+
+    def start(self):
+        threading.Thread(target=self._discover, daemon=True).start()
+
+    def _discover(self):
+        while True:
+            try:
+                names = parse_machines(json.loads(herdr("machine", "list", "--json", timeout=8)))
+            except Exception:
+                names = []
+            with self.lock:
+                self.active = set(names)
+                for n in names:
+                    if n not in self.tags:
+                        self.tags[n] = "r%d" % (len(self.tags) + 1)
+                        threading.Thread(target=self._poll, args=(n,), daemon=True).start()
+            time.sleep(60)
+
+    def _poll(self, name):
+        while True:
+            with self.lock:
+                if name not in self.active:
+                    self.data.pop(name, None)
+            if name in self.active:
+                try:
+                    agents = json.loads(herdr("agent", "list", machine=name, timeout=8))["result"]["agents"]
+                    tabs = json.loads(herdr("tab", "list", machine=name, timeout=8))["result"]["tabs"]
+                    with self.lock:
+                        self.data[name] = (agents, {t["tab_id"]: t["label"] for t in tabs})
+                except Exception:
+                    with self.lock:
+                        self.data.pop(name, None)  # unreachable: its agents disappear
+            time.sleep(self.EVERY_S)
+
+    def collect(self, targets):
+        """Remote agents shaped like local ones (unique pane_id/tab_id, "_machine" set), their tab
+        labels, and targets filled in."""
+        agents, tabs = [], {}
+        with self.lock:
+            items = [(n, self.tags[n], self.data[n]) for n in sorted(self.data, key=lambda n: self.tags[n])]
+        for name, tag, (ags, tbs) in items:
+            for a in ags:
+                b = dict(a, pane_id=f"{tag}:{a['pane_id']}", tab_id=f"{tag}:{a.get('tab_id')}", _machine=name)
+                targets[b["pane_id"]] = (name, a["pane_id"])
+                agents.append(b)
+            tabs.update({f"{tag}:{k}": v for k, v in tbs.items()})
+        return agents, tabs
 
 
 CONTEXT_WINDOW = 1_000_000  # ponytail: assumed for current Claude models; the session log does not record the window size
@@ -295,14 +374,14 @@ def tab_labels():
         return {}
 
 
-def snapshot(agents, tabs=None, watch=None, seen=None):
+def snapshot(agents, tabs=None, watch=None, seen=None, targets=None):
     """Agent rows, plus the screen tail + options of the one the device is watching (any status)."""
     tabs = tabs or {}
     out = [{"id": a["pane_id"],
             "title": sanitize(tabs.get(a.get("tab_id")) or a.get("terminal_title_stripped") or a.get("agent", "?"))[:40],
-            "status": a["agent_status"]} for a in agents]
+            "status": a["agent_status"], "mach": a.get("_machine", "Local")} for a in agents]
     for row, a in zip(out, agents):
-        t = context_tokens(a)
+        t = None if "_machine" in a else context_tokens(a)  # the session logs are on this Mac only
         if t:
             row["ctx"], row["ctx_pct"] = t, min(100, round(t * 100 / CONTEXT_WINDOW))
     if seen is not None:  # "done" = finished, not yet looked at; opening the agent here counts as looking
@@ -316,7 +395,8 @@ def snapshot(agents, tabs=None, watch=None, seen=None):
     view = None
     cur = next((a for a in out if a["id"] == watch), None)
     if cur:
-        raw = herdr("agent", "read", cur["id"], "--source", "visible", "--lines", "40", "--ansi")
+        machine, pane = (targets or {}).get(cur["id"], (None, cur["id"]))
+        raw = herdr("agent", "read", pane, "--source", "visible", "--lines", "40", "--ansi", machine=machine)
         view = {"id": cur["id"], "title": cur["title"], "status": cur["status"],
                 "runs": tail_runs(raw), "q": "", "opts": []}
         if cur["status"] == "blocked":  # numbered lists in normal output are not prompts
@@ -336,12 +416,23 @@ def selftest():
     ag = [{"pane_id": "p1", "agent_status": "done"}]
     assert snapshot(ag, watch=None, seen=seen)[0][0]["status"] == "done"
     global herdr
-    real, herdr = herdr, lambda *a: ""
+    real, herdr = herdr, lambda *a, **k: ""
     assert snapshot(ag, watch="p1", seen=seen)[0][0]["status"] == "idle"
     herdr = real
     assert snapshot(ag, watch=None, seen=seen)[0][0]["status"] == "idle"
     ag[0]["agent_status"] = "working"
     assert snapshot(ag, seen=seen)[0][0]["status"] == "working" and not seen
+    assert parse_machines({"result": {"machines": [{"label": "carbonair"}, {"name": "b", "enabled": False}, {"id": "c1"}]}}) == ["carbonair", "c1"]
+    assert parse_machines([{"label": "x"}]) == ["x"] and parse_machines({"result": {}}) == [] and parse_machines("junk") == []
+    rem = Remotes()
+    rem.tags, rem.data = {"carbonair": "r1"}, {"carbonair": ([{"pane_id": "w1:p4", "tab_id": "w1:t4", "agent_status": "idle", "agent": "claude"}], {"w1:t4": "Main"})}
+    tg = {}
+    far, far_tabs = rem.collect(tg)
+    assert far[0]["pane_id"] == "r1:w1:p4" and tg == {"r1:w1:p4": ("carbonair", "w1:p4")} and far_tabs == {"r1:w1:t4": "Main"}
+    rows, _ = snapshot(far, far_tabs, None, None, tg)
+    assert rows[0]["id"] == "r1:w1:p4" and rows[0]["mach"] == "carbonair" and rows[0]["title"] == "Main" and "ctx" not in rows[0]
+    assert snapshot([{"pane_id": "w1:p1", "agent_status": "idle"}])[0][0]["mach"] == "Local"
+    assert valid_command({"id": "r1:w1:p4", "key": "1"}, {"r1:w1:p4"}) and not valid_command({"id": "w1:p4", "key": "1"}, {"r1:w1:p4"})
     assert parse_question("Do you want to proceed?\n│ ❯ 1. Yes\n│   2. No") == "Do you want to proceed?"
     assert sanitize("\x1b[31m❯ hi─\x1b[0m") == "  hi "
     def tail_text(raw, n=TEXT_LINES):  # plain text of the lines tail_idx keeps
@@ -364,6 +455,9 @@ def main():
     os.set_blocking(sys.stdin.fileno(), False)
     sel.register(sys.stdin, selectors.EVENT_READ)
     buf, ids, usage_box, watch, seen = "", set(), [None], None, set()
+    targets = {}  # agent id -> (saved machine or None, pane id), rebuilt every tick
+    remotes = Remotes()
+    remotes.start()
 
     def refresh_usage():  # slow (node + network): off the heartbeat loop
         while True:
@@ -375,9 +469,12 @@ def main():
         usage_val = usage_box[0]
         try:
             agents = list_agents()
+            targets = {a["pane_id"]: (None, a["pane_id"]) for a in agents}
+            far, far_tabs = remotes.collect(targets)
+            agents += far
             ids = {a["pane_id"] for a in agents}
-            out, view = snapshot(agents, tab_labels(), watch, seen)
-            line = {"agents": out, "view": view, "usage": usage_val, "asleep": display_asleep(), "dark": mac_dark()}
+            out, view = snapshot(agents, {**tab_labels(), **far_tabs}, watch, seen, targets)
+            line = {"agents": out, "multi": bool(far), "view": view, "usage": usage_val, "asleep": display_asleep(), "dark": mac_dark()}
         except Exception as e:  # herdr down: keep heartbeat so device shows the reason
             line = {"agents": [], "view": None, "usage": usage_val, "asleep": display_asleep(), "dark": mac_dark(), "error": sanitize(str(e))[:80]}
         sys.stdout.write(json.dumps(line, separators=(",", ":")) + "\n")
@@ -401,7 +498,8 @@ def main():
                     watch = cmd["watch"]
                 elif valid_command(cmd, ids):
                     try:
-                        herdr("agent", "send-keys", cmd["id"], cmd["key"])
+                        machine, pane = targets.get(cmd["id"], (None, cmd["id"]))
+                        herdr("agent", "send-keys", pane, cmd["key"], machine=machine)
                     except Exception:
                         pass
 

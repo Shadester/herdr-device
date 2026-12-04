@@ -3,7 +3,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-#define UI_MAX_AGENTS 8
+#define UI_MAX_AGENTS 12  // rows on the list; local agents plus those on saved machines
 #define UI_ID_LEN 16
 
 typedef enum { UI_ST_IDLE, UI_ST_WORKING, UI_ST_BLOCKED, UI_ST_DONE } ui_status_t;

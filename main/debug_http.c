@@ -107,11 +107,11 @@ static esp_err_t stats_get(httpd_req_t *r)
 
 // Canned bridge line for README screenshots (/screen?demo=1): made-up tab names, one of each state.
 static const char DEMO_FMT[] =
-    "{\"agents\":["
-    "{\"id\":\"w1:p1\",\"title\":\"private-ios\",\"status\":\"blocked\",\"ctx\":182000,\"ctx_pct\":18},"
-    "{\"id\":\"w1:p2\",\"title\":\"private-api\",\"status\":\"working\",\"ctx\":310000,\"ctx_pct\":31},"
-    "{\"id\":\"w1:p4\",\"title\":\"private-docs\",\"status\":\"done\",\"ctx\":61000,\"ctx_pct\":6},"
-    "{\"id\":\"w1:p6\",\"title\":\"private-web\",\"status\":\"idle\",\"ctx\":107000,\"ctx_pct\":11}],"
+    "{\"multi\":%s,\"agents\":["
+    "{\"id\":\"w1:p1\",\"title\":\"private-ios\",\"status\":\"blocked\",\"ctx\":182000,\"ctx_pct\":18,\"mach\":\"Local\"},"
+    "{\"id\":\"w1:p2\",\"title\":\"private-api\",\"status\":\"working\",\"ctx\":310000,\"ctx_pct\":31,\"mach\":\"Local\"},"
+    "{\"id\":\"r1:w1:p4\",\"title\":\"private-docs\",\"status\":\"done\",\"mach\":\"build-mac\"},"
+    "{\"id\":\"r1:w1:p6\",\"title\":\"private-web\",\"status\":\"idle\",\"mach\":\"build-mac\"}],"
     "\"view\":%s,\"usage\":{\"h5\":42,\"d7\":31,\"h5_reset\":\"18:39\",\"d7_reset\":\"Tue 10:00\"},\"asleep\":false,\"dark\":%s}";
 
 // One agent's screen for the demo: made-up session, colour runs as the bridge sends them.
@@ -135,11 +135,12 @@ static esp_err_t screen_get(httpd_req_t *r)
     char demo[4] = "";
     if (httpd_query_key_value(q, "demo", demo, sizeof(demo)) == ESP_OK && demo[0] == '1') {
         herdr_ui_set_info("192.168.1.x  ota:xxxxxxxx");  // no real IP or token in a public image
-        char theme[8] = "", view[4] = "", line[1536];  // &theme=light or dark (default dark); &view=1 opens an agent
+        char theme[8] = "", view[4] = "", multi[4] = "", line[1536];  // &theme=light or dark (default dark); &view=1 opens an agent
         httpd_query_key_value(q, "theme", theme, sizeof(theme));
         bool detail = httpd_query_key_value(q, "view", view, sizeof(view)) == ESP_OK && view[0] == '1';
         if (detail) herdr_ui_demo_watch("w1:p2");
-        snprintf(line, sizeof(line), DEMO_FMT, detail ? DEMO_VIEW : "null", strcmp(theme, "light") ? "true" : "false");
+        bool many = httpd_query_key_value(q, "multi", multi, sizeof(multi)) == ESP_OK && multi[0] == '1';  // rows say where they run
+        snprintf(line, sizeof(line), DEMO_FMT, many ? "true" : "false", detail ? DEMO_VIEW : "null", strcmp(theme, "light") ? "true" : "false");
         herdr_ui_on_line(line);  // the next real bridge line (within 1 s) puts the real data and theme back
         vTaskDelay(pdMS_TO_TICKS(150));
     }

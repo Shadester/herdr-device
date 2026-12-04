@@ -18,7 +18,7 @@ A small status panel for [herdr](https://herdr.dev) agents. The device (ESP32-S3
 Every second it prints one JSON line:
 
 ```json
-{"agents":[{"id","title","status","ctx","ctx_pct"}], "view":{...}|null,
+{"agents":[{"id","title","status","ctx","ctx_pct","mach"}], "multi":bool, "view":{...}|null,
  "usage":{"h5","d7","h5_reset","d7_reset"}|null, "asleep":bool, "dark":bool, "error"?:str}
 ```
 
@@ -26,6 +26,8 @@ Every second it prints one JSON line:
 - **view**: only for the agent the device is watching: its screen as colour runs, and for blocked prompts the question and numbered options.
 - **usage**: Claude 5h and 7d limits and reset times, from the Heeler plugin's usage cache (refreshed every 5 minutes).
 - **asleep**: the Mac's display is asleep (CoreGraphics). **dark**: the Mac is in Dark mode (`defaults read -g AppleInterfaceStyle`).
+
+Agents on the Mac's saved SSH machines (`herdr machine list`) are listed too: background threads poll each with `herdr --machine <name> agent list`. Their ids are `r<N>:<pane>` so they stay unique, `mach` is the machine name (`Local` for this Mac), and they carry no context size (the session logs are on that machine). `multi` is true when any remote agent is listed; the device then shows the machine name on every row, and hides it when all agents are local.
 
 The device sends back small JSON lines: `{"watch":"<id>"}` or `{"watch":null}` to choose which agent's screen to stream, and `{"id","key"}` for a tap, which the bridge runs as `herdr agent send-keys`.
 

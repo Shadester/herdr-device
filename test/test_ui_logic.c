@@ -75,7 +75,7 @@ static void test_age(void)
         ui_age_blocked(&a, id, 0);
     }
     ui_age_end(&a);
-    assert(ui_age_minutes(&a, "p7", 120000) == 2 && ui_age_minutes(&a, "p9", 120000) == 0);
+    assert(ui_age_minutes(&a, "p11", 120000) == 2 && ui_age_minutes(&a, "p12", 120000) == 0);
 }
 
 static bool step(ui_chime_t *c, const char *id, const char *st)
