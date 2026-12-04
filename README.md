@@ -77,6 +77,7 @@ Debug endpoints on the same port (token required): `GET /screen?t=<token>` retur
 - `main/ota.c`: OTA, `/pair`, `/screen` and `/frame` endpoints
 - `tools/`: `wifi_qr.sh`, `pair.sh`, `ota.sh`
 - `docs/screenshot.png`, `docs/screenshot-light.png`: made with `/screen?t=<token>&demo=1` (canned data, masked IP and token), converted to PNG
+- `docs/architecture.md`: how it works (bridge, firmware, UI, lifecycle, memory)
 - `CLAUDE.md`: hardware notes, pins and gotchas
 
 ## License
