@@ -242,8 +242,12 @@ def remote_tokens(target, sids):
     password prompt (BatchMode). One connection is kept open between polls."""
     if not sids or not target or target.startswith("-"):
         return {}
+    key = f"{HOME}/.ssh/herdr_device"  # a key without passphrase made for this: the session has no ssh-agent
     cmd = ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=5", "-o", "ControlMaster=auto",
-           "-o", "ControlPath=/tmp/herdr-device-%C", "-o", "ControlPersist=120", "--", target, "python3", "-"]
+           "-o", "ControlPath=/tmp/herdr-device-%C", "-o", "ControlPersist=120"]
+    if os.path.exists(key):
+        cmd += ["-i", key]
+    cmd += ["--", target, "python3", "-"]
     try:
         r = subprocess.run(cmd, input=remote_script(sids), capture_output=True, text=True, timeout=10)
         return {k: v for k, v in json.loads(r.stdout).items() if isinstance(v, int)} if r.returncode == 0 else {}
