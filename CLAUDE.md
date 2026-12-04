@@ -27,6 +27,8 @@ First boot, no config:
 
 OTA: footer shows `<ip>  ota:<token>`. `tools/ota.sh <ip> <token>` uploads `build/wavesharedevice_idf.bin` (POST :8080/ota). Two 3 MB app slots, rollback enabled: a new image must reach "live" once or it reverts on reset. Changing the partition table needs a USB flash.
 
+Host tests: `test/run.sh` (UI logic in C with ASan/UBSan, plus the bridge selftest). Run it before committing UI logic or bridge changes.
+
 Test the bridge: `python3 bridge/herdr_device.py --selftest` (also under `/usr/bin/python3` 3.9), or run it to see the JSON lines.
 
 ## Device (probed over USB with esptool)

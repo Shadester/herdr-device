@@ -71,7 +71,9 @@ Debug endpoints on the same port (token required): `GET /screen?t=<token>` retur
 - `main/net.c`: Wi-Fi and the SSH run loop
 - `main/pair.c`: Heeler pairing code decode and enrollment
 - `main/scan.c`: camera and QR decode
-- `main/herdr_ui.c`: LVGL UI
+- `main/herdr_ui.c`: UI frame, theme, backlight, bridge line handling. `ui_agents.c` (list, agent screen), `ui_pair.c` (pairing screen), `ui_widgets.c`, `ui_common.h` (file map)
+- `main/ui_logic.c`: UI decisions without LVGL (ages, chime, option parsing, backlight), tested on the host
+- `test/run.sh`: host tests (C logic with sanitizers, bridge selftest on both Pythons)
 - `main/ota.c`: OTA, `/pair`, `/screen` and `/frame` endpoints
 - `tools/`: `wifi_qr.sh`, `pair.sh`, `ota.sh`
 - `docs/screenshot.png`, `docs/screenshot-light.png`: made with `/screen?t=<token>&demo=1` (canned data, masked IP and token), converted to PNG
