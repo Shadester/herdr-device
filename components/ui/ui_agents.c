@@ -175,8 +175,8 @@ static void show_agents(cJSON *agents)
     // machine's name). With only local agents the name is left out.
     bool multi = cJSON_IsTrue(cJSON_GetObjectItem(ui_cur, "multi"));
     int idx = 0;
-    // Blocked agents first: they are why you are looking at this.
-    for (int pass = 0; pass < 2; pass++) {
+    // Blocked agents first (they are why you are looking at this), then done, then the rest in the bridge's order.
+    for (int pass = 0; pass < 3; pass++) {
         cJSON *a;
         cJSON_ArrayForEach(a, agents) {
             if (idx >= UI_MAX_AGENTS) return;
@@ -185,7 +185,8 @@ static void show_agents(cJSON *agents)
             const char *rid = cJSON_GetStringValue(cJSON_GetObjectItem(a, "id"));
             if (!title || !st || !rid) continue;
             bool blocked = ui_status_parse(st) == UI_ST_BLOCKED;
-            if (blocked != (pass == 0)) continue;
+            ui_status_t kind = ui_status_parse(st);
+            if ((kind == UI_ST_BLOCKED ? 0 : kind == UI_ST_DONE ? 1 : 2) != pass) continue;
             strlcpy(row_ids[idx], rid, sizeof(row_ids[idx]));
 
             lv_obj_t *row = ui_card(ui_body, blocked ? COL_RED_BG : COL_CARD, blocked ? COL_RED : COL_LINE);
