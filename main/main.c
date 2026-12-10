@@ -36,6 +36,8 @@ void app_main(void)
         .send_key = link_send_key,
         .forget = supervisor_forget,
         .chime = audio_chime,
+        .set_volume = audio_set_volume,
+        .get_volume = audio_get_volume,
     };
     herdr_ui_start(&ui_hooks);
     supervisor_start();

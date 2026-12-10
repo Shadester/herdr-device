@@ -34,7 +34,7 @@ Built on the [Waveshare ESP32-S3-Touch-LCD-3.5-C](https://docs.waveshare.com/ESP
 - 👆 **Answer from the desk**: tap an agent to see its screen (coloured, monospace). Tap options to answer a blocked prompt, including multi-select prompts with Next/Submit.
 - ⏱️ **Waiting queue and alert bar** show how long agents have been blocked.
 - 🌗 **Dark and light theme** follow the Mac's appearance (the bridge reports it). The backlight is 100% in dark and 60% in light (`BRIGHT_DARK` and `BRIGHT_LIGHT` in `components/ui/herdr_ui.c`).
-- 🧠 **Context fill** on each agent row (tokens and percent of an assumed 1M window). The screen turns off with the Mac's display and wakes on touch or when an agent starts waiting. A short chime plays when an agent finishes.
+- 🧠 **Context fill** on each agent row (tokens and percent of an assumed 1M window). The screen turns off with the Mac's display and wakes on touch or when an agent starts waiting. A short chime plays when an agent finishes; tap the speaker icon (top right) to set its volume or mute it (kept across reboots).
 - ✅ Opening a finished ("done") agent on the device marks it idle.
 
 ## How it works

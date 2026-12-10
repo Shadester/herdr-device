@@ -102,3 +102,7 @@ Two 3 MB app slots with rollback. A new image is marked valid only after Wi-Fi i
 ## Rotation
 
 `board` reads the QMI8658 accelerometer (`board_accel`) and turns the display (`board_set_rotation`, 0 and 2 landscape, 1 and 3 portrait): the port swaps and mirrors the panel and LVGL rotates the touch points itself, so the touch driver keeps its base landscape setup. `herdr_ui.c` polls it every 200 ms; `ui_orient_step` (host-tested) picks the orientation with hysteresis. A rotation rebuilds the whole screen, so sizes come from `SCR_W`/`SCR_H` (runtime). The pairing screens stay landscape: they block rotation, and starting one turns a portrait screen back. `/screen?rot=0..3[&hold=<s>]` forces a rotation (default 30 s), `/stats` shows the raw `accel` values.
+
+## Volume
+
+The speaker icon (top right of the header) opens a volume screen with a slider, a mute switch and OK. The UI reaches audio through two hooks (`set_volume`, `get_volume`, wired in `main.c`). Slider and switch apply at once (releasing the slider plays the chime as a preview); OK saves volume and mute to NVS (`"herdr"`: `vol`, `mute`) through `flash_run`. Mute is checked in `audio_chime`, since the codec's volume 0 is still -50 dB. A theme or rotation rebuild closes the screen without saving. `/screen?...&vol=1` captures it.

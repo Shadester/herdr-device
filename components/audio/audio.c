@@ -10,16 +10,57 @@
 #include "esp_codec_dev_defaults.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
+#include "flash_task.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "nvs.h"
+#include <stdatomic.h>
 
 static const char *TAG = "beep";
 #define RATE 48000
-#define BEEP_VOLUME 40  // codec output volume 0-100: discreet on purpose (100 is very loud)
+#define DEFAULT_VOLUME 40  // codec output volume 0-100: discreet on purpose (100 is very loud)
 
 static esp_codec_dev_handle_t out_dev;
 static TaskHandle_t task;
 static char status[128] = "not started";
+static _Atomic int vol = DEFAULT_VOLUME;
+static atomic_bool muted;
+
+// Volume and mute live in NVS ("herdr": u8 "vol", u8 "mute"); flash_run because the caller may be any task.
+typedef struct { int vol; bool mute; bool save; } vol_job_t;
+
+static void vol_nvs(void *arg)
+{
+    vol_job_t *j = arg;
+    nvs_handle_t h;
+    if (nvs_open("herdr", j->save ? NVS_READWRITE : NVS_READONLY, &h) != ESP_OK) return;  // none saved yet: defaults
+    if (j->save) {
+        nvs_set_u8(h, "vol", (uint8_t)j->vol);
+        nvs_set_u8(h, "mute", j->mute);
+        nvs_commit(h);
+    } else {
+        uint8_t v;
+        if (nvs_get_u8(h, "vol", &v) == ESP_OK && v <= 100) j->vol = v;
+        if (nvs_get_u8(h, "mute", &v) == ESP_OK) j->mute = v;
+    }
+    nvs_close(h);
+}
+
+void audio_get_volume(int *v, bool *mute)
+{
+    *v = vol;
+    *mute = muted;
+}
+
+void audio_set_volume(int v, bool mute, bool save)
+{
+    vol = v < 0 ? 0 : v > 100 ? 100 : v;
+    muted = mute;
+    if (save) {
+        vol_job_t j = {vol, mute, true};
+        flash_run(vol_nvs, &j);
+    }
+}
 
 const char *audio_status(void) { return status; }
 
@@ -46,7 +87,7 @@ static void beep_task(void *arg)
     }
     for (;;) {
         ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
-        int rc = esp_codec_dev_set_out_vol(out_dev, BEEP_VOLUME);
+        int rc = esp_codec_dev_set_out_vol(out_dev, vol);
         int n = RATE * 8 / 10;  // 0.8 s: a rising fifth, G5 then D6, the second note ringing over the first
         memset(pcm, 0, sizeof(int16_t) * n);
         bell(pcm, n, 0, 784.0f, 0.6f, 0.12f);
@@ -62,6 +103,10 @@ static void beep_task(void *arg)
 
 void audio_init(i2c_master_bus_handle_t bus)
 {
+    vol_job_t j = {DEFAULT_VOLUME, false, false};
+    flash_run(vol_nvs, &j);
+    vol = j.vol;
+    muted = j.mute;
     int ldo = board_power_audio();
     snprintf(status, sizeof(status), "ldo0x90 was 0x%02x", ldo & 0xff);
 
@@ -110,5 +155,9 @@ void audio_init(i2c_master_bus_handle_t bus)
 
 void audio_chime(void)
 {
+    if (muted) {  // volume 0 is still -50 dB, so mute has to stop the chime itself
+        snprintf(status, sizeof(status), "muted");
+        return;
+    }
     if (task) xTaskNotifyGive(task);
 }

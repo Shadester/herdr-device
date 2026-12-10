@@ -67,6 +67,119 @@ static void on_unpair(lv_event_t *e)
     }
 }
 
+// ---------- volume ----------
+
+// The speaker icon (top right) opens a small screen: slider, mute switch, OK. Slider and switch apply at
+// once (releasing the slider plays the chime as a preview); OK keeps the setting across reboots.
+static lv_obj_t *vol_icon_lbl, *vol_dlg, *vol_slider, *vol_val, *vol_sw;
+
+static void vol_icon_update(void)
+{
+    int v;
+    bool m;
+    ui_hooks.get_volume(&v, &m);
+    lv_label_set_text(vol_icon_lbl, m ? LV_SYMBOL_MUTE : v > 50 ? LV_SYMBOL_VOLUME_MAX : LV_SYMBOL_VOLUME_MID);
+}
+
+static void vol_apply(bool save)
+{
+    ui_hooks.set_volume(lv_slider_get_value(vol_slider), lv_obj_has_state(vol_sw, LV_STATE_CHECKED), save);
+}
+
+static void on_vol_slider(lv_event_t *e)
+{
+    lv_label_set_text_fmt(vol_val, "%d%%", (int)lv_slider_get_value(vol_slider));
+    vol_apply(false);
+    if (lv_event_get_code(e) == LV_EVENT_RELEASED) ui_hooks.chime();
+}
+
+static void on_vol_mute(lv_event_t *e)
+{
+    (void)e;
+    vol_apply(false);
+}
+
+static void close_volume(bool save)
+{
+    if (!vol_dlg) return;
+    if (save) vol_apply(true);
+    lv_obj_delete_async(vol_dlg);
+    vol_dlg = NULL;
+    vol_icon_update();
+}
+
+static void on_vol_ok(lv_event_t *e)
+{
+    (void)e;
+    close_volume(true);
+}
+
+static void open_volume(void)
+{
+    if (vol_dlg || forget_dlg) return;
+    int v;
+    bool m;
+    ui_hooks.get_volume(&v, &m);
+    vol_dlg = lv_obj_create(ui_scr);
+    lv_obj_set_size(vol_dlg, LV_PCT(100), LV_PCT(100));
+    lv_obj_set_style_radius(vol_dlg, 0, 0);
+    lv_obj_set_style_border_width(vol_dlg, 0, 0);
+    lv_obj_set_style_bg_color(vol_dlg, lv_color_hex(COL_BG), 0);
+    lv_obj_set_flex_flow(vol_dlg, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_flex_align(vol_dlg, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_row(vol_dlg, 14, 0);
+    lv_obj_set_style_pad_hor(vol_dlg, 40, 0);
+    lv_obj_set_scrollable(vol_dlg, false);
+
+    lv_obj_t *title = ui_plain(vol_dlg);  // "Volume" left, the value right
+    lv_obj_set_size(title, LV_PCT(100), LV_SIZE_CONTENT);
+    lv_obj_set_flex_flow(title, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(title, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    ui_sized_label(title, LV_SYMBOL_VOLUME_MAX "  Volume", COL_TEXT, F_LG);
+    vol_val = ui_sized_label(title, "", COL_DIM, F_LG);
+    lv_label_set_text_fmt(vol_val, "%d%%", v);
+
+    vol_slider = lv_slider_create(vol_dlg);
+    lv_obj_set_width(vol_slider, LV_PCT(100));
+    lv_obj_set_height(vol_slider, 12);
+    lv_slider_set_range(vol_slider, 0, 100);
+    lv_slider_set_value(vol_slider, v, LV_ANIM_OFF);
+    lv_obj_set_style_bg_color(vol_slider, lv_color_hex(COL_LINE), 0);
+    lv_obj_set_style_bg_color(vol_slider, lv_color_hex(COL_BLUE), LV_PART_INDICATOR);
+    lv_obj_set_style_bg_color(vol_slider, lv_color_hex(COL_BLUE), LV_PART_KNOB);
+    lv_obj_set_style_pad_all(vol_slider, 8, LV_PART_KNOB);  // a knob big enough for a finger
+    lv_obj_add_event_cb(vol_slider, on_vol_slider, LV_EVENT_VALUE_CHANGED, NULL);
+    lv_obj_add_event_cb(vol_slider, on_vol_slider, LV_EVENT_RELEASED, NULL);
+
+    lv_obj_t *mute = ui_plain(vol_dlg);  // "Mute" left, the switch right
+    lv_obj_set_size(mute, LV_PCT(100), LV_SIZE_CONTENT);
+    lv_obj_set_flex_flow(mute, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(mute, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    ui_sized_label(mute, LV_SYMBOL_MUTE "  Mute", COL_TEXT, F_LG);
+    vol_sw = lv_switch_create(mute);
+    lv_obj_set_style_bg_color(vol_sw, lv_color_hex(COL_LINE), 0);
+    lv_obj_set_style_bg_color(vol_sw, lv_color_hex(COL_RED), LV_PART_INDICATOR | LV_STATE_CHECKED);
+    if (m) lv_obj_add_state(vol_sw, LV_STATE_CHECKED);
+    lv_obj_add_event_cb(vol_sw, on_vol_mute, LV_EVENT_VALUE_CHANGED, NULL);
+
+    lv_obj_t *ok = ui_button(vol_dlg, "OK", COL_BLUE, 0xffffff, 0, NULL, on_vol_ok);
+    lv_obj_set_width(ok, LV_PCT(100));
+}
+
+static void on_vol_icon(lv_event_t *e)
+{
+    (void)e;
+    open_volume();
+}
+
+void herdr_ui_demo_volume(bool open)
+{
+    if (!lvgl_port_lock(0)) return;
+    if (open) open_volume();
+    else close_volume(false);
+    lvgl_port_unlock();
+}
+
 // ---------- waiting alert ----------
 
 static void pulse_cb(void *obj, int32_t v)
@@ -178,7 +291,7 @@ static void build_screen(void)
     lv_obj_align(conn_dot, LV_ALIGN_TOP_LEFT, 12, 17);
     conn_lbl = ui_sized_label(ui_scr, "starting", COL_DIM, F_MD);
     // Landscape: the meters start at x=150, so cut long texts, do not overlap them. Portrait: the meters are on row two.
-    lv_obj_set_width(conn_lbl, UI_PORTRAIT ? SCR_W - 40 : 118);
+    lv_obj_set_width(conn_lbl, UI_PORTRAIT ? SCR_W - 80 : 118);  // portrait: room for the speaker icon
     lv_label_set_long_mode(conn_lbl, LV_LABEL_LONG_DOT);
     lv_obj_align(conn_lbl, LV_ALIGN_TOP_LEFT, 28, 12);
     lv_obj_t *hit = lv_obj_create(ui_scr);  // long-press the status text to forget Wi-Fi / the Mac
@@ -242,6 +355,14 @@ static void build_screen(void)
     lv_obj_set_flex_flow(ui_actbar, LV_FLEX_FLOW_ROW);
     lv_obj_set_style_pad_column(ui_actbar, 8, 0);
     lv_obj_set_hidden(ui_actbar, true);
+
+    lv_obj_t *vol = ui_plain(ui_scr);  // speaker icon, top right; created last so the alert bar does not cover it
+    lv_obj_set_size(vol, 44, 40);
+    lv_obj_align(vol, LV_ALIGN_TOP_RIGHT, -2, 2);
+    lv_obj_add_event_cb(vol, on_vol_icon, LV_EVENT_CLICKED, NULL);
+    vol_icon_lbl = ui_sized_label(vol, "", COL_DIM, F_LG);
+    lv_obj_center(vol_icon_lbl);
+    vol_icon_update();
 }
 
 static void apply_usage(cJSON *usage)
@@ -264,6 +385,7 @@ static void rebuild(bool redraw)
 {
     ui_agents_widgets_gone();
     forget_dlg = NULL;
+    vol_dlg = NULL;
     lv_obj_clean(ui_scr);  // also stops the alert pulse (its target is deleted)
     build_screen();
     lv_label_set_text(conn_lbl, conn_text);

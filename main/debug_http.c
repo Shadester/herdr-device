@@ -130,7 +130,7 @@ static const char DEMO_VIEW[] =
     "]}";
 
 // GET /screen?t=<token>[&rot=0..3][&demo=1[&view=1][&theme=light|dark]]: the LCD as PPM. view=1 opens an agent's screen;
-// rot turns the screen for hold seconds (default 30; 0 landscape, 1 portrait, 2 landscape turned over, 3 portrait turned over).
+// vol=1 shows the volume screen in the capture (and closes it again); rot turns the screen for hold seconds (default 30; 0 landscape, 1 portrait, 2 landscape turned over, 3 portrait turned over).
 static esp_err_t screen_get(httpd_req_t *r)
 {
     if (!http_service_auth(r)) return ESP_FAIL;
@@ -152,8 +152,15 @@ static esp_err_t screen_get(httpd_req_t *r)
         herdr_ui_on_line(line);  // the next real bridge line (within 1 s) puts the real data and theme back
         vTaskDelay(pdMS_TO_TICKS(150));
     }
+    char vol[4] = "";
+    bool volume = httpd_query_key_value(q, "vol", vol, sizeof(vol)) == ESP_OK && vol[0] == '1';
+    if (volume) {
+        herdr_ui_demo_volume(true);
+        vTaskDelay(pdMS_TO_TICKS(150));
+    }
     int w, h;
     uint16_t *b = herdr_ui_screenshot(&w, &h);
+    if (volume) herdr_ui_demo_volume(false);
     if (demo[0] == '1') herdr_ui_set_info(footer);
     if (!b) {
         httpd_resp_send_err(r, HTTPD_500_INTERNAL_SERVER_ERROR, "snapshot failed");
