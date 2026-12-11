@@ -44,7 +44,9 @@ void ui_agents_line(cJSON *agents, int *waiting, int *age_sum)
         const char *id = cJSON_GetStringValue(cJSON_GetObjectItem(a, "id"));
         if (!st || !id) continue;
         if (!strcmp(st, "blocked")) ui_age_blocked(&ages, id, now);
-        if (ui_chime_update(&chimes, id, st)) ui_hooks.chime();
+        ui_sound_t sound = ui_chime_update(&chimes, id, st);
+        if (sound == UI_SOUND_DONE) ui_hooks.chime();
+        else if (sound == UI_SOUND_WAIT) ui_hooks.alert();
     }
     ui_age_end(&ages);
     ui_chime_end(&chimes);

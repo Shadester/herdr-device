@@ -36,6 +36,7 @@ void app_main(void)
         .send_key = link_send_key,
         .forget = supervisor_forget,
         .chime = audio_chime,
+        .alert = audio_alert,
         .set_volume = audio_set_volume,
         .get_volume = audio_get_volume,
     };

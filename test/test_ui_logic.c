@@ -78,12 +78,17 @@ static void test_age(void)
     assert(ui_age_minutes(&a, "p11", 120000) == 2 && ui_age_minutes(&a, "p12", 120000) == 0);
 }
 
-static bool step(ui_chime_t *c, const char *id, const char *st)
+static ui_sound_t sound_step(ui_chime_t *c, const char *id, const char *st)
 {
     ui_chime_begin(c);
-    bool r = ui_chime_update(c, id, st);
+    ui_sound_t r = ui_chime_update(c, id, st);
     ui_chime_end(c);
     return r;
+}
+
+static bool step(ui_chime_t *c, const char *id, const char *st)  // true = the done chime
+{
+    return sound_step(c, id, st) == UI_SOUND_DONE;
 }
 
 static void test_chime(void)
@@ -107,6 +112,17 @@ static void test_chime(void)
     }
     assert(!step(&c, "late", "working"));
     assert(step(&c, "late", "done"));
+    // waiting: any status -> blocked sounds the alert once; first sight and staying blocked do not
+    memset(&c, 0, sizeof(c));
+    assert(sound_step(&c, "b", "blocked") == UI_SOUND_NONE);  // already waiting when first seen
+    assert(sound_step(&c, "b", "blocked") == UI_SOUND_NONE);
+    assert(sound_step(&c, "b", "working") == UI_SOUND_NONE);
+    assert(sound_step(&c, "b", "blocked") == UI_SOUND_WAIT);  // working -> blocked
+    assert(sound_step(&c, "b", "blocked") == UI_SOUND_NONE);  // only once
+    assert(sound_step(&c, "b", "idle") == UI_SOUND_NONE);
+    assert(sound_step(&c, "b", "blocked") == UI_SOUND_WAIT);  // idle -> blocked
+    assert(sound_step(&c, "b", "done") == UI_SOUND_NONE);     // done after waiting: no chime, no alert
+    assert(sound_step(&c, "b", "blocked") == UI_SOUND_WAIT);
 }
 
 static void test_backlight(void)

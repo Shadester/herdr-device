@@ -29,13 +29,14 @@ void ui_age_blocked(ui_age_t *a, const char *id, uint32_t now_ms);
 void ui_age_end(ui_age_t *a);  // forgets agents that were not blocked this time
 int ui_age_minutes(const ui_age_t *a, const char *id, uint32_t now_ms);
 
-// Chime when an agent goes working -> done. First sight of an agent never chimes. Per bridge line:
-// begin, update() per agent, end.
+// Sounds: a chime when an agent goes working -> done, an alert when an agent starts waiting (any status ->
+// blocked). First sight of an agent never sounds. Per bridge line: begin, update() per agent, end.
 typedef struct {
-    struct { char id[UI_ID_LEN]; bool working, seen; } s[UI_MAX_AGENTS];
+    struct { char id[UI_ID_LEN]; bool working, blocked, seen; } s[UI_MAX_AGENTS];
 } ui_chime_t;
+typedef enum { UI_SOUND_NONE, UI_SOUND_DONE, UI_SOUND_WAIT } ui_sound_t;
 void ui_chime_begin(ui_chime_t *c);
-bool ui_chime_update(ui_chime_t *c, const char *id, const char *status);  // true = play the chime
+ui_sound_t ui_chime_update(ui_chime_t *c, const char *id, const char *status);
 void ui_chime_end(ui_chime_t *c);  // forgets closed agents, so their slots are reusable
 
 // Screen follows the Mac's display. wake_left_ms > 0: a touch or new blocked agent woke it recently.

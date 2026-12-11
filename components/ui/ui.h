@@ -9,6 +9,7 @@ typedef struct {
     void (*send_key)(const char *id, const char *key);  // a tap, or {"watch"} requests; must not block
     void (*forget)(bool wifi_too);                      // long-press chooser: forget the Mac (and Wi-Fi)
     void (*chime)(void);                                // an agent went from working to done (also the volume preview)
+    void (*alert)(void);                                // an agent started waiting for an answer
     void (*set_volume)(int vol, bool mute, bool save);  // speaker icon: 0..100, save = keep across reboots
     void (*get_volume)(int *vol, bool *mute);
 } ui_hooks_t;

@@ -72,20 +72,25 @@ void ui_chime_begin(ui_chime_t *c)
     for (int i = 0; i < UI_MAX_AGENTS; i++) c->s[i].seen = false;
 }
 
-bool ui_chime_update(ui_chime_t *c, const char *id, const char *status)
+ui_sound_t ui_chime_update(ui_chime_t *c, const char *id, const char *status)
 {
+    bool blocked_now = !strcmp(status, "blocked");
     int slot = find(c->s[0].id, sizeof(c->s[0]), id);
     if (slot < 0) {
         for (int i = 0; i < UI_MAX_AGENTS && slot < 0; i++)
             if (!c->s[i].id[0]) slot = i;
-        if (slot < 0) return false;
+        if (slot < 0) return UI_SOUND_NONE;
         snprintf(c->s[slot].id, UI_ID_LEN, "%s", id);
         c->s[slot].working = false;
+        c->s[slot].blocked = blocked_now;  // first sight: already waiting is not news
     }
     c->s[slot].seen = true;
-    bool chime = c->s[slot].working && !strcmp(status, "done");
+    ui_sound_t sound = UI_SOUND_NONE;
+    if (c->s[slot].working && !strcmp(status, "done")) sound = UI_SOUND_DONE;
+    else if (blocked_now && !c->s[slot].blocked) sound = UI_SOUND_WAIT;
     c->s[slot].working = !strcmp(status, "working");
-    return chime;
+    c->s[slot].blocked = blocked_now;
+    return sound;
 }
 
 void ui_chime_end(ui_chime_t *c)

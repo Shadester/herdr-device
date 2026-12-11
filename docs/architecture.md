@@ -106,3 +106,7 @@ Two 3 MB app slots with rollback. A new image is marked valid only after Wi-Fi i
 ## Volume
 
 The speaker icon (top right of the header) opens a volume screen with a slider, a mute switch and OK. The UI reaches audio through two hooks (`set_volume`, `get_volume`, wired in `main.c`). Slider and switch apply at once (releasing the slider plays the chime as a preview); OK saves volume and mute to NVS (`"herdr"`: `vol`, `mute`) through `flash_run`. Mute is checked in `audio_chime`, since the codec's volume 0 is still -50 dB. A theme or rotation rebuild closes the screen without saving. `/screen?...&vol=1` captures it.
+
+## Sounds
+
+`ui_chime_update` (host-tested) decides per bridge line: working to done gives the chime (`chime` hook), any status to blocked gives the waiting alert (`alert` hook). First sight of an agent never sounds, and a status that stays the same does not repeat. Both go through `audio` (`audio_chime`, `audio_alert`) and are silenced by mute.

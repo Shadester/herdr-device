@@ -25,6 +25,7 @@ static TaskHandle_t task;
 static char status[128] = "not started";
 static _Atomic int vol = DEFAULT_VOLUME;
 static atomic_bool muted;
+static atomic_bool want_alert;  // which sound the next wake of beep_task plays
 
 // Volume and mute live in NVS ("herdr": u8 "vol", u8 "mute"); flash_run because the caller may be any task.
 typedef struct { int vol; bool mute; bool save; } vol_job_t;
@@ -88,10 +89,18 @@ static void beep_task(void *arg)
     for (;;) {
         ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
         int rc = esp_codec_dev_set_out_vol(out_dev, vol);
-        int n = RATE * 8 / 10;  // 0.8 s: a rising fifth, G5 then D6, the second note ringing over the first
+        bool alert = want_alert;
+        int n = RATE * (alert ? 9 : 8) / 10;
         memset(pcm, 0, sizeof(int16_t) * n);
-        bell(pcm, n, 0, 784.0f, 0.6f, 0.12f);
-        bell(pcm, n, RATE * 13 / 100, 1175.0f, 0.6f, 0.16f);
+        if (alert) {  // 0.9 s: a falling pair, D6 then G5, repeated: the chime's notes the other way round
+            for (int rep = 0; rep < 2; rep++) {
+                bell(pcm, n, rep * RATE * 45 / 100, 1175.0f, 0.6f, 0.12f);
+                bell(pcm, n, rep * RATE * 45 / 100 + RATE * 13 / 100, 784.0f, 0.6f, 0.16f);
+            }
+        } else {  // 0.8 s: a rising fifth, G5 then D6, the second note ringing over the first
+            bell(pcm, n, 0, 784.0f, 0.6f, 0.12f);
+            bell(pcm, n, RATE * 13 / 100, 1175.0f, 0.6f, 0.16f);
+        }
         for (int i = 0; i < RATE / 100; i++) pcm[n - 1 - i] = (int16_t)(pcm[n - 1 - i] * i / (RATE / 100));  // fade the tail: no click
         int w = esp_codec_dev_write(out_dev, pcm, n * sizeof(int16_t));
         memset(pcm, 0, sizeof(int16_t) * RATE / 10);
@@ -153,11 +162,15 @@ void audio_init(i2c_master_bus_handle_t bus)
     xTaskCreate(beep_task, "beep", 4096, NULL, 3, &task);
 }
 
-void audio_chime(void)
+static void play(bool alert)
 {
-    if (muted) {  // volume 0 is still -50 dB, so mute has to stop the chime itself
+    if (muted) {  // volume 0 is still -50 dB, so mute has to stop the sound itself
         snprintf(status, sizeof(status), "muted");
         return;
     }
+    want_alert = alert;
     if (task) xTaskNotifyGive(task);
 }
+
+void audio_chime(void) { play(false); }
+void audio_alert(void) { play(true); }

@@ -61,11 +61,14 @@ static esp_err_t pair_post(httpd_req_t *r)
     return httpd_resp_sendstr(r, "ok\n");
 }
 
-// GET /beep?t=<token>: play the chime (speaker check).
+// GET /beep?t=<token>[&kind=wait]: play the chime, or the "waiting" alert (speaker check).
 static esp_err_t beep_get(httpd_req_t *r)
 {
     if (!http_service_auth(r)) return ESP_FAIL;
-    audio_chime();
+    char q[48] = "", kind[8] = "";
+    httpd_req_get_url_query_str(r, q, sizeof(q));
+    if (httpd_query_key_value(q, "kind", kind, sizeof(kind)) == ESP_OK && !strcmp(kind, "wait")) audio_alert();
+    else audio_chime();
     vTaskDelay(pdMS_TO_TICKS(1200));
     return httpd_resp_sendstr(r, audio_status());
 }
