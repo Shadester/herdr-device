@@ -90,13 +90,11 @@ static void beep_task(void *arg)
         ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
         int rc = esp_codec_dev_set_out_vol(out_dev, vol);
         bool alert = want_alert;
-        int n = RATE * (alert ? 9 : 8) / 10;
+        int n = RATE * 8 / 10;
         memset(pcm, 0, sizeof(int16_t) * n);
-        if (alert) {  // 0.9 s: a falling pair, D6 then G5, repeated: the chime's notes the other way round
-            for (int rep = 0; rep < 2; rep++) {
-                bell(pcm, n, rep * RATE * 45 / 100, 1175.0f, 0.6f, 0.12f);
-                bell(pcm, n, rep * RATE * 45 / 100 + RATE * 13 / 100, 784.0f, 0.6f, 0.16f);
-            }
+        if (alert) {  // 0.8 s: a falling pair, D6 then G5: the chime's notes the other way round
+            bell(pcm, n, 0, 1175.0f, 0.6f, 0.12f);
+            bell(pcm, n, RATE * 13 / 100, 784.0f, 0.6f, 0.16f);
         } else {  // 0.8 s: a rising fifth, G5 then D6, the second note ringing over the first
             bell(pcm, n, 0, 784.0f, 0.6f, 0.12f);
             bell(pcm, n, RATE * 13 / 100, 1175.0f, 0.6f, 0.16f);
